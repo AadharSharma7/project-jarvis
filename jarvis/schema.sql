@@ -4,8 +4,10 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE UNIQUE INDEX IF NOT EXISTS one_default ON profiles(is_default) WHERE is_default;
 INSERT INTO profiles VALUES
  ('simulator','{"provider":"local","model":"simulator","version":1,"voice":"en"}',true),
- ('openai','{"provider":"openai","model":"gpt-realtime-2.1","voice":"marin","version":1,"transcription":"gpt-transcribe"}',false)
+ ('openai','{"provider":"openai","model":"gpt-realtime-2.1","voice":"cedar","version":2,"transcription":"gpt-transcribe"}',false)
 ON CONFLICT DO NOTHING;
+UPDATE profiles SET config = config || '{"voice":"cedar","version":2}'::jsonb
+WHERE id = 'openai' AND config @> '{"provider":"openai","voice":"marin","version":1}'::jsonb;
 CREATE TABLE IF NOT EXISTS devices (
  id text PRIMARY KEY, owner_name text NOT NULL, capabilities text[] NOT NULL
 );
