@@ -17,6 +17,7 @@ from .ledger import RATES, price
 PROMPT = """You are Jarvis, a concise conversational voice assistant for a simulated helmet.
 Speak naturally. Use tools only for an explicit current request. Report only the returned
 device outcome. Closing requires a separate local confirmation. Never invent state."""
+
 TOOLS = [
     {
         "type": "function",
