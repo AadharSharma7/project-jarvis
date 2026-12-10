@@ -1,0 +1,10 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Jarvis · Voice console</title><link rel="stylesheet" href="/style.css">
+<header><b>JARVIS</b><span>Voice console</span><small id="status" role="status">Loading profiles…</small></header>
+<main><aside><h2>Session</h2><label for="profile">Model profile</label><select id="profile"></select>
+<button id="session">Start session</button><p id="hint"></p><hr><h2>Helmet simulator</h2><dl><dt>Eye lights</dt><dd id="lights">—</dd><dt>Faceplate</dt><dd id="plate">—</dd></dl>
+<button hidden id="confirm">Confirm simulated closure</button><hr><h2>Calculated AI cost</h2><strong id="cost">—</strong><p id="coverage"></p></aside>
+<section><h1>Conversation</h1><div id="log" role="log" aria-live="polite"><p id="empty">Start a session to speak with Jarvis.</p></div>
+<button id="talk" disabled>Hold to talk</button><small>Microphone and reply audio are saved locally during each turn.</small>
+<form><label for="message">Test with text</label><div><input id="message" maxlength="2000" placeholder="Turn on the lights" disabled><button id="send" disabled>Send</button></div></form></section></main>
+<script src="/app.js" type="module"></script></html>

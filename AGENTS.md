@@ -1,0 +1,11 @@
+# Working on Jarvis
+
+Read readme.md for the current local workflow. Project_JARVIS.md describes the longer-term helmet design.
+
+The browser sends bounded, mono PCM16 at 24 kHz over a same-origin WebSocket. FastAPI owns each conversation, Pipecat processes turns, and the provider adapter owns model-specific events. Keep model credentials server-side. Keep audio and private configuration outside Git.
+
+Postgres holds profile snapshots, tool results and call-level usage. Preserve the rates used for historical calculations. Missing usage leaves the charge unknown. Count each provider response once. Update the session aggregate and its tests when adding another billing unit.
+
+Keep helmet operations in the simulator. A model request must pass argument and intent checks. A close request needs fresh local confirmation, which expires on timeout, a subsequent turn or disconnect. A future physical controller must independently validate all motion and report its actual outcome.
+
+Run `docker compose up --build -d --wait` and `docker compose exec -T app python -m unittest discover -s tests -v` before reporting changes to the conversation path. Use the local provider double for routine tests. State explicitly when a paid provider has been tested.
