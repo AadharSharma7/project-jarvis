@@ -5,6 +5,16 @@ main{align-items:start}aside,section{border:1px solid #354748;background:#142126
 h1,h2{margin:0 0 16px}h1{font-size:1.6rem}h2{font-size:1rem}label,small,p,dt{color:#afc2c3}label,small{display:block;font-size:.85rem}
 button,select,input{font:inherit;border:1px solid #526769;border-radius:7px;background:#233337;color:inherit;padding:10px 12px}
 button{cursor:pointer}button:disabled,input:disabled{opacity:.45;cursor:default}select,#session,#talk{width:100%;margin-top:8px}
+#profile {
+  appearance: none;
+  padding-right: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10' viewBox='0 0 14 10'%3E%3Cpath d='m2 3 5 5 5-5' fill='none' stroke='%23afc2c3' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+@media (forced-colors: active) {
+  #profile { appearance: auto; background-image: none; padding-right: 12px; }
+}
 #talk{background:#8ae1d1;color:#102422;font-weight:700;touch-action:none;user-select:none;margin-bottom:8px}#talk.active{background:#ffc27b}
 dl{display:grid;grid-template-columns:1fr auto;gap:10px}dd{margin:0}hr{border:0;border-top:1px solid #354748;margin:24px 0}
 #log{min-height:200px;max-height:45vh;overflow:auto}#log p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 16px;color:#d9e4e4}
