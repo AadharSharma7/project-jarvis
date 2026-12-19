@@ -45,3 +45,43 @@ docker compose down
 Tests cover command intent and confirmation, cached usage accounting, a local OpenAI protocol double, and a simulator conversation against the running server and Postgres. The simulator test leaves a session with synthetic recordings for inspection. The protocol test rolls back its database transaction. For a live check, ask a spoken question, follow up with “turn on the lights”, then inspect the reply, state and individual charges in the console.
 
 The service binds to loopback for a single trusted local user. Stopping Compose preserves both volumes. See [the original design](Project_JARVIS.md) for the hardware and cloud roadmap.
+
+## Trace a voice turn with Phoenix
+
+Start Jarvis with the tracing override. It runs Phoenix locally at [localhost:6006](http://localhost:6006), stores traces in a Docker volume, and enables background OpenTelemetry export from the app.
+
+```sh
+docker compose -f compose.yaml -f compose.tracing.yaml up --build -d --wait
+```
+
+Open the [Jarvis console](http://localhost:8765), start an OpenAI session, hold the talk button, say “turn on the lights”, and let the spoken reply finish. This uses your configured OpenAI account. In Phoenix, open **Projects → jarvis → Spans** and click the latest **Jarvis turn**. Allow a few seconds for batched export. The **Sessions** tab groups turns from the same conversation.
+
+A spoken light command normally shows these spans in time order:
+
+1. **transcription** covers submitting the audio and receiving the transcript.
+2. **realtime** covers the model response requesting a tool.
+3. **helmet tool** shows the tool name and the simulator outcome.
+4. A second **realtime** covers the model's follow-up reply.
+5. **browser.playback** records the browser's playing acknowledgement and ends when the browser reports completion, interruption, or playback failure.
+
+The root events mark when Jarvis first has output audio and when it sends the reply to the browser. Playback timestamps are when the server receives browser acknowledgements. A disconnected client or missing acknowledgement is marked explicitly. If the client stays connected without acknowledging playback, the trace closes after 210 seconds. Text input skips transcription. The offline simulator exercises tools and playback without model calls.
+
+Trace attributes include the session and turn IDs, model, usage when available, and outcomes. Use the IDs to look up transcripts and usage in Postgres. Audio, transcripts, prompts, raw tool arguments and credentials stay out of spans. Jarvis's cost ledger remains the source for calculated session costs.
+
+### Reproduce the full trace without an API key
+
+With the tracing stack running, launch the test console in a terminal:
+
+```sh
+docker compose -f compose.yaml -f compose.tracing.yaml run --rm -p 127.0.0.1:8766:8000 app uvicorn tests.trace_console:app --host 0.0.0.0 --port 8000
+```
+
+Open [localhost:8766](http://localhost:8766), select the OpenAI profile, start a session, and hold the talk button briefly. This console connects to a local scripted provider. Any audio input produces the test transcript “turn on the lights”, a tool call, and a short silent WAV. Wait for **Ready**, then inspect the resulting turn in Phoenix. Test ledger entries live in the separate Postgres schema `jarvis_trace_test`. Press Ctrl-C in the test console terminal when done.
+
+To stop the tracing stack while retaining its data:
+
+```sh
+docker compose -f compose.yaml -f compose.tracing.yaml stop
+```
+
+The ordinary `docker compose up -d --wait` uses the base configuration with tracing disabled.

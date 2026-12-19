@@ -8,6 +8,8 @@ from pipecat.pipeline.worker import PipelineWorker
 from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.workers.runner import WorkerRunner
 
+from .helmet import ACTIONS
+
 
 class Turn(FrameProcessor):
     def __init__(self, conn, turn_id, provider, helmet):
@@ -18,17 +20,35 @@ class Turn(FrameProcessor):
         self.helmet = helmet
         self.started = time.monotonic()
         self.first_audio_ms = None
+        self.trace = None
         self.result = None
         self.error = None
 
     def first_audio(self):
         if self.first_audio_ms is None:
+            if self.trace:
+                self.trace.root.add_event("first provider audio available")
             self.first_audio_ms = round(1000 * (time.monotonic() - self.started))
 
     async def tool(self, action, args, text):
-        result = self.helmet.run(action, args, text)
-        await self.log_tool(action, args, result)
-        return result
+        span = (
+            self.trace.child(
+                "helmet tool",
+                "TOOL",
+                **{"tool.name": action if action in ACTIONS else "unknown"},
+            )
+            if self.trace
+            else None
+        )
+        try:
+            result = self.helmet.run(action, args, text)
+            if span:
+                span.set_attribute("jarvis.outcome", result["status"])
+            await self.log_tool(action, args, result)
+            return result
+        finally:
+            if span:
+                span.end()
 
     async def log_tool(self, action, args, result):
         await self.conn.execute(
@@ -41,6 +61,8 @@ class Turn(FrameProcessor):
         )
 
     async def begin_call(self, model, stage, rates):
+        if self.trace:
+            self.trace.begin_call(model, stage)
         return await self.conn.fetchval(
             """INSERT INTO model_calls(turn_id,provider,model,stage,rates)
               VALUES ($1,'openai',$2,$3,$4) RETURNING id""",
@@ -51,6 +73,8 @@ class Turn(FrameProcessor):
         )
 
     async def finish_call(self, call, rid, usage, cost, status):
+        if self.trace:
+            self.trace.finish_call(status, usage)
         await self.conn.execute(
             """UPDATE model_calls SET response_id=$2, usage=$3, calculated_usd=$4,
                  status=$5, ended_at=now() WHERE id=$1""",

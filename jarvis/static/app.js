@@ -90,18 +90,36 @@ el('session').onclick = () => {
   el('log').replaceChildren(); el('cost').textContent='—'; el('coverage').textContent='';
   const ws = socket = new WebSocket('ws://'+location.host+'/ws/'+encodeURIComponent(el('profile').value));
   controls(); el('status').textContent='Connecting…';
+  let replyTurn;
   ws.onmessage = async e => {
     if (typeof e.data !== 'string') {
       const url = URL.createObjectURL(e.data);
-      playback = new Audio(url);
-      const finished = ()=>{URL.revokeObjectURL(url); if (socket===ws) idle();};
-      playback.onended = finished; playback.onerror = finished;
-      try {await playback.play();} catch {finished(); line('Playback','Browser blocked audio playback.');}
+      const audio = playback = new Audio(url);
+      const turnId = replyTurn;
+      let done = false;
+      const report = event => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:'playback',turn_id:turnId,event}));
+      };
+      const finish = event => {
+        if (done) return;
+        done = true; report(event); URL.revokeObjectURL(url);
+        if (socket===ws) idle();
+      };
+      audio.onplaying = () => { if (!done) report('playing'); };
+      audio.onended = () => finish('ended');
+      audio.onerror = () => finish('error');
+      audio.onpause = () => { if (!audio.ended) finish('interrupted'); };
+      try { await audio.play(); }
+      catch (err) {
+        finish(err.name==='NotAllowedError' ? 'blocked' : 'error');
+        if (socket===ws) line('Playback','The browser could not play the reply.');
+      }
       return;
     }
     const m=JSON.parse(e.data);
     if (m.type==='ready') {ready=true; idle(); state(m.state); el('cost').textContent='$0.00';}
     if (m.type==='turn') {
+      replyTurn = m.turn_id;
       line('You',m.user); line('Jarvis',m.reply); state(m.state);
       el('cost').textContent='$'+Number(m.cost).toFixed(6);
       el('coverage').textContent=m.unknown ? m.unknown+' calls with unknown cost' : 'Known AI service usage';

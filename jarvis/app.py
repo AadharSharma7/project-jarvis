@@ -11,7 +11,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import storage
+from . import storage, telemetry
 from .helmet import Helmet
 from .pipeline import Turn
 from .providers import PROMPT, Demo, Realtime
@@ -34,6 +34,7 @@ async def lifespan(app):
             "UPDATE model_calls SET status='interrupted',ended_at=now() WHERE status='pending'"
         )
         await c.execute("UPDATE sessions SET ended_at=now() WHERE ended_at IS NULL")
+    tracing = telemetry.configure()
     cleaner = asyncio.create_task(storage.cleanup(pool))
     try:
         yield
@@ -42,6 +43,8 @@ async def lifespan(app):
         with suppress(asyncio.CancelledError):
             await cleaner
         await pool.close()
+        if tracing:
+            await asyncio.to_thread(tracing.shutdown)
 
 
 app = FastAPI(lifespan=lifespan)
@@ -90,6 +93,10 @@ async def conversation(ws, conn, session, config):
                 raise TypeError("Expected control object")
             if msg.get("type") == "end":
                 break
+            if msg.get("type") == "playback":
+                if last_turn and msg.get("turn_id") == last_turn.turn_id:
+                    last_turn.trace.browser(msg.get("event"))
+                continue
             if msg.get("type") == "confirm" and last_turn:
                 state = helmet.confirm()
                 await last_turn.log_tool("local_confirmation", {}, state)
@@ -117,6 +124,9 @@ async def conversation(ws, conn, session, config):
                 text or None,
             )
             turn = Turn(conn, tid, provider, helmet)
+            if last_turn:
+                last_turn.trace.end("unacknowledged")
+            turn.trace = telemetry.TurnTrace(session, tid, config)
             last_turn = turn
             try:
                 if pcm:
@@ -136,6 +146,8 @@ async def conversation(ws, conn, session, config):
                     turn.first_audio_ms,
                 )
             except Exception as exc:  # noqa: BLE001 - finalize the ledger on any adapter failure
+                turn.trace.root.set_attribute("error.type", type(exc).__name__)
+                turn.trace.end("failed")
                 log.warning("Turn %s failed (%s)", tid, type(exc).__name__)
                 await conn.execute(
                     "UPDATE turns SET ended_at=now(),status='failed' WHERE id=$1", tid
@@ -162,6 +174,7 @@ async def conversation(ws, conn, session, config):
                 {
                     "type": "turn",
                     "has_audio": bool(output),
+                    "turn_id": tid,
                     "user": user,
                     "reply": reply,
                     "cost": str(cost["known_usd"]),
@@ -182,7 +195,12 @@ async def conversation(ws, conn, session, config):
             )
             if output:
                 await ws.send_bytes(playback)
+                turn.trace.sent_audio()
+            else:
+                turn.trace.end("no_audio")
     finally:
+        if last_turn:
+            last_turn.trace.end("disconnected")
         await provider.close()
 
 

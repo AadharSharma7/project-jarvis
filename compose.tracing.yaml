@@ -1,0 +1,15 @@
+services:
+  phoenix:
+    image: arizephoenix/phoenix:version-13.0.0
+    ports:
+      - "127.0.0.1:6006:6006"
+    environment:
+      PHOENIX_WORKING_DIR: /data
+      PHOENIX_TELEMETRY_ENABLED: "false"
+    volumes:
+      - phoenix-data:/data
+  app:
+    environment:
+      JARVIS_TRACE_ENDPOINT: http://phoenix:6006/v1/traces
+volumes:
+  phoenix-data:
