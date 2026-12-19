@@ -16,7 +16,11 @@ from .ledger import RATES, price
 
 PROMPT = """You are Jarvis, a concise conversational voice assistant for a simulated helmet.
 Speak naturally. Use tools only for an explicit current request. Report only the returned
-device outcome. Closing requires a separate local confirmation. Never invent state."""
+device outcome. Understand natural phrasing such as "switch the eyes off". For status
+questions read the state; for hypothetical or ambiguous requests, explain or ask for
+clarification. Both opening and closing require the user to confirm the specific
+movement in the console. A pending request means the faceplate has not moved.
+Read current status if asked about the result. Never invent state."""
 
 TOOLS = [
     {
@@ -47,9 +51,10 @@ class Demo:
         else:
             action, args = intent(text)
             if action:
-                result = await turn.tool(action, args, text)
+                result = await turn.tool(action, args)
                 if result["status"] == "confirmation_required":
-                    answer = "Confirm the simulated closure within ten seconds."
+                    direction = "open" if action == "open_helmet" else "close"
+                    answer = f"Confirm {direction} in the console within ten seconds."
                 else:
                     lights = "on" if result["lights"] else "off"
                     answer = f"The simulated faceplate is {result['faceplate']}. The lights are {lights}."
@@ -191,7 +196,7 @@ class Realtime:
                     call_id = item["call_id"]
                     if call_id not in handled:
                         args = json.loads(item["arguments"])
-                        handled[call_id] = await turn.tool(item["name"], args, text)
+                        handled[call_id] = await turn.tool(item["name"], args)
                     await self.send(
                         {
                             "type": "conversation.item.create",

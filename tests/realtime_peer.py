@@ -5,7 +5,15 @@ import json
 from uuid import uuid4
 
 
-async def peer(ws):
+async def peer(
+    ws,
+    *,
+    transcript="Could you switch the eyes on?",
+    action="set_lights",
+    args=None,
+    outcome="completed",
+    reply="Lights are on.",
+):
     async def next_event(kind):
         e = json.loads(await ws.recv())
         assert e["type"] == kind, (e["type"], kind)
@@ -32,7 +40,7 @@ async def peer(ws):
     await emit(
         "conversation.item.input_audio_transcription.completed",
         item_id=str(uuid4()),
-        transcript="turn on the lights",
+        transcript=transcript,
         usage={"seconds": 1},
     )
     await next_event("response.create")
@@ -50,20 +58,23 @@ async def peer(ws):
             {
                 "type": "function_call",
                 "call_id": "lights",
-                "name": "set_lights",
-                "arguments": '{"enabled":true}',
+                "name": action,
+                "arguments": json.dumps({"enabled": True} if args is None else args),
             }
         ],
         usage,
     )
     result = await next_event("conversation.item.create")
-    assert json.loads(result["item"]["output"])["lights"] is True
+    state = json.loads(result["item"]["output"])
+    assert state["status"] == outcome
+    if action == "set_lights":
+        assert state["lights"] is True
     await next_event("response.create")
     await emit(
         "response.output_audio.delta",
         delta=base64.b64encode(bytes(4800)).decode(),
     )
     await response(
-        [{"type": "message", "content": [{"transcript": "Lights are on."}]}],
+        [{"type": "message", "content": [{"transcript": reply}]}],
         None,
     )

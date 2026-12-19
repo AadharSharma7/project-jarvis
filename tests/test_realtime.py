@@ -5,6 +5,7 @@ import json
 import os
 import unittest
 from decimal import Decimal
+from functools import partial
 from unittest.mock import patch
 
 import asyncpg
@@ -42,7 +43,12 @@ class RealtimeSession(unittest.IsolatedAsyncioTestCase):
                         )
                     self.assertEqual(
                         result,
-                        ("turn on the lights", "Lights are on.", bytes(4800), 24000),
+                        (
+                            "Could you switch the eyes on?",
+                            "Lights are on.",
+                            bytes(4800),
+                            24000,
+                        ),
                     )
                     cost = await db.fetchrow(
                         "SELECT * FROM session_costs WHERE id=$1", sid
@@ -53,6 +59,36 @@ class RealtimeSession(unittest.IsolatedAsyncioTestCase):
                     )
                 finally:
                     await provider.close()
+            helmet = Helmet()
+            for action, words, before, after in [
+                ("close_helmet", "Lower the visor, please.", "open", "closed"),
+                ("open_helmet", "Would you lift the visor?", "closed", "open"),
+            ]:
+                script = partial(
+                    peer,
+                    transcript=words,
+                    action=action,
+                    args={},
+                    outcome="confirmation_required",
+                    reply="Please confirm.",
+                )
+                async with asyncio.timeout(15), serve(script, "127.0.0.1", 0) as server:
+                    port = server.sockets[0].getsockname()[1]
+                    provider = Realtime(cfg, endpoint=f"ws://127.0.0.1:{port}")
+                    try:
+                        with patch.dict(os.environ, OPENAI_API_KEY="local-test-only"):
+                            await Turn(db, tid, provider, helmet).run_turn(
+                                "", bytes(48000)
+                            )
+                        self.assertEqual(helmet.faceplate, before)
+                        request = helmet.console_state()["confirmation"]
+                        self.assertEqual(request["action"], action)
+                        self.assertEqual(
+                            helmet.confirm(action, request["request_id"])["faceplate"],
+                            after,
+                        )
+                    finally:
+                        await provider.close()
         finally:
             await transaction.rollback()
             await db.close()

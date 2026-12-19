@@ -8,6 +8,7 @@ import unittest
 import wave
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 import asyncpg
 from websockets.asyncio.client import connect
@@ -31,16 +32,38 @@ class BillingAndSafety(unittest.TestCase):
         self.assertEqual(price("gpt-realtime-2.1", usage), Decimal("0.001600"))
         self.assertIsNone(price("gpt-realtime-2.1", {}))
 
-    def test_discussion_and_expired_confirmation(self):
-        h = Helmet()
-        self.assertEqual(
-            h.run("close_helmet", {}, "What if I close my helmet?")["status"],
-            "rejected",
-        )
-        self.assertEqual(h.confirm()["faceplate"], "open")
-        h.run("close_helmet", {}, "close my helmet")
-        h.pending_until = 0
-        self.assertEqual(h.confirm()["status"], "expired")
+    def test_invalid_tool_arguments(self):
+        helmet = Helmet()
+        for action, args in [
+            ("set_lights", {}),
+            ("set_lights", {"enabled": 1}),
+            ("set_lights", {"enabled": True, "other": 0}),
+            ("set_lights", None),
+            ("close_helmet", {"confirmed": True}),
+            ("confirm", {}),
+            ("open_helmet", []),
+            ("get_helmet_status", {"device": "other"}),
+        ]:
+            with self.subTest(action=action, args=args):
+                self.assertEqual(helmet.run(action, args)["status"], "rejected")
+                self.assertIsNone(helmet.pending)
+                self.assertFalse(helmet.lights)
+
+    def test_confirmation_cannot_be_reused_or_redirected(self):
+        helmet = Helmet()
+        helmet.run("open_helmet", {})
+        old = helmet.pending.request_id
+        helmet.run("close_helmet", {})
+        new = helmet.pending.request_id
+        self.assertEqual(helmet.confirm("close_helmet", old)["status"], "rejected")
+        self.assertEqual(helmet.confirm("open_helmet", new)["status"], "rejected")
+        self.assertEqual(helmet.faceplate, "open")
+        self.assertEqual(Helmet().confirm("close_helmet", new)["status"], "expired")
+        with patch(
+            "jarvis.helmet.time.monotonic", return_value=helmet.pending.deadline
+        ):
+            self.assertEqual(helmet.confirm("close_helmet", new)["status"], "expired")
+        self.assertEqual(helmet.faceplate, "open")
 
 
 class LocalSession(unittest.IsolatedAsyncioTestCase):
@@ -67,12 +90,42 @@ class LocalSession(unittest.IsolatedAsyncioTestCase):
             self.assertIn(
                 "turn on the lights", (await turn("what did I just say?"))["reply"]
             )
-            result = await turn("close my helmet")
-            self.assertEqual(result["state"]["faceplate"], "open")
-            await ws.send('{"type":"confirm"}')
-            self.assertEqual(
-                json.loads(await ws.recv())["state"]["faceplate"], "closed"
+            # Natural phrasing is outside the offline phrase list.
+            self.assertTrue(
+                (await turn("Could you switch the eyes off?"))["state"]["lights"]
             )
+
+            async def confirm(request):
+                await ws.send(
+                    json.dumps(
+                        {
+                            "type": "confirm",
+                            "action": request["action"],
+                            "request_id": request["request_id"],
+                        }
+                    )
+                )
+                return json.loads(await ws.recv())["state"]
+
+            stale = (await turn("close my helmet"))["state"]["confirmation"]
+            await turn("status")
+            self.assertEqual((await confirm(stale))["status"], "expired")
+            for text, before, after in [
+                ("close my helmet", "open", "closed"),
+                ("open my helmet", "closed", "open"),
+            ]:
+                state = (await turn(text))["state"]
+                self.assertEqual(
+                    (state["status"], state["faceplate"]),
+                    ("confirmation_required", before),
+                )
+                result = await confirm(state["confirmation"])
+                self.assertEqual(
+                    (result["status"], result["faceplate"]), ("completed", after)
+                )
+                self.assertEqual(
+                    (await confirm(state["confirmation"]))["status"], "expired"
+                )
             await turn(bytes(24000))
             await ws.send('{"type":"end"}')
         db = await asyncpg.connect(os.environ["DATABASE_URL"])
@@ -82,7 +135,7 @@ class LocalSession(unittest.IsolatedAsyncioTestCase):
                                           WHERE session_id=$1::uuid""",
                 session,
             )
-            self.assertEqual(len(recordings), 5)
+            self.assertEqual(len(recordings), 9)
             self.assertTrue(
                 all((Path(".data") / r["object_key"]).exists() for r in recordings)
             )

@@ -98,8 +98,9 @@ async def conversation(ws, conn, session, config):
                     last_turn.trace.browser(msg.get("event"))
                 continue
             if msg.get("type") == "confirm" and last_turn:
-                state = helmet.confirm()
-                await last_turn.log_tool("local_confirmation", {}, state)
+                request = {k: msg.get(k) for k in ("action", "request_id")}
+                state = helmet.confirm(**request)
+                await last_turn.log_tool("local_confirmation", request, state)
                 await ws.send_json({"type": "confirmed", "state": state})
                 continue
             text = msg.get("text", "")
@@ -117,7 +118,7 @@ async def conversation(ws, conn, session, config):
                     }
                 )
                 continue
-            helmet.pending_until = 0
+            helmet.pending = None
             tid = await conn.fetchval(
                 "INSERT INTO turns(session_id,user_text) VALUES ($1,$2) RETURNING id",
                 session,
@@ -188,9 +189,7 @@ async def conversation(ws, conn, session, config):
                         }
                         for c in calls
                     ],
-                    "state": helmet.result(
-                        "confirmation_required" if helmet.pending_until else "ready"
-                    ),
+                    "state": helmet.console_state(),
                 }
             )
             if output:

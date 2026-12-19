@@ -18,14 +18,27 @@ function hint() {
     ? 'Offline simulator. Type commands to test actions, or hold to test audio capture.'
     : 'Live voice session. Provider usage is billable.';
 }
+let confirmation, expiryTimer;
+function clearConfirmation() {
+  confirmation = null;
+  clearTimeout(expiryTimer);
+  el('confirm').hidden = true;
+}
 function state(s) {
   el('lights').textContent = s.lights ? 'On' : 'Off';
   el('plate').textContent = s.faceplate;
-  el('confirm').hidden = s.status !== 'confirmation_required';
+  clearConfirmation();
+  if (s.confirmation) {
+    confirmation = s.confirmation;
+    el('confirm').textContent = confirmation.action === 'open_helmet' ? 'Confirm open' : 'Confirm close';
+    el('confirm').hidden = false;
+    expiryTimer = setTimeout(clearConfirmation, confirmation.remaining_ms);
+  }
 }
 function idle() { busy = false; el('status').textContent = 'Ready'; controls(); }
 function send(value) {
   if (!ready || busy) return;
+  clearConfirmation();
   busy = true; controls(); el('status').textContent = 'Processing…';
   socket.send(value);
 }
@@ -81,7 +94,12 @@ talk.onpointercancel = ()=>stopCapture(false);
 talk.onkeydown = e => {if ([' ','Enter'].includes(e.key)) { e.preventDefault(); record(); }};
 talk.onkeyup = e => {if ([' ','Enter'].includes(e.key)) {e.preventDefault(); stopCapture(true);}};
 window.addEventListener('blur',()=>stopCapture(false));
-el('confirm').onclick = ()=>{el('confirm').hidden=true; send(JSON.stringify({type:'confirm'}));};
+el('confirm').onclick = () => {
+  if (!ready || !confirmation || socket.readyState !== WebSocket.OPEN) return;
+  const {action, request_id} = confirmation;
+  clearConfirmation();
+  socket.send(JSON.stringify({type:'confirm', action, request_id}));
+};
 document.querySelector('form').onsubmit = e => {e.preventDefault(); const input=el('message');
   if (input.value.trim() && !held) {send(JSON.stringify({text:input.value.trim()})); input.value='';}
 };
@@ -126,11 +144,11 @@ el('session').onclick = () => {
       for (const c of m.calls) line(c.stage, c.model+' · '+(c.calculated_usd===null?'unknown cost':'$'+c.calculated_usd));
       if (m.has_audio) el('status').textContent='Playing reply'; else idle();
     }
-    if (m.type==='confirmed') {state(m.state); line('Helmet simulator',m.state.status+' · '+m.state.faceplate); idle();}
+    if (m.type==='confirmed') {state(m.state); line('Helmet simulator',m.state.status+' · '+m.state.faceplate);}
     if (m.type==='error') {line('Session',m.message); idle();}
   };
   ws.onclose = ()=>{socket=null; ready=false; busy=false; stopCapture(false); playback?.pause();
-    el('confirm').hidden=true; el('status').textContent='Disconnected'; controls();};
+    clearConfirmation(); el('status').textContent='Disconnected'; controls();};
 };
 try {
   profiles = await (await fetch('/api/profiles')).json();

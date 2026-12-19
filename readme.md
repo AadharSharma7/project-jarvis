@@ -10,7 +10,7 @@ Install Docker with Compose, start the Docker engine, then run from this directo
 docker compose up --build --wait -d
 ```
 
-Open [the voice console](http://localhost:8765). Select **simulator** and start a session. Type “turn on the lights”, then “helmet status”. Ask “what did I just say?” to check session context. Try “close my helmet” and confirm the simulated closure within ten seconds. A new turn or a disconnect clears the pending request.
+Open [the voice console](http://localhost:8765). Select **simulator** and start a session. Type “turn on the lights”, then “helmet status”. Ask “what did I just say?” to check session context. Try “close my helmet” and click **Confirm close** within ten seconds. Opening the faceplate likewise requires **Confirm open**. A new turn or a disconnect clears the pending request.
 
 The simulator uses a small set of text commands and synthesizes speech locally with eSpeak NG. Holding the talk button tests microphone capture and spoken playback. It gives a fixed acknowledgement of microphone input. OpenAI mode provides speech recognition and open-ended conversation.
 
@@ -22,7 +22,7 @@ A live session sends audio, text and simulated tool results to OpenAI. The backe
 
 ## Data and costs
 
-Compose creates a private Postgres service and separate persistent volumes for database records and WAV recordings. Each conversation starts with its own simulated helmet. Only the local backend can execute allowlisted actions. Opening or closing requires a matching current utterance. Closing additionally requires the simulator confirmation button. The app has no firmware or motor connection.
+Compose creates a private Postgres service and separate persistent volumes for database records and WAV recordings. Each conversation starts with its own simulated helmet. Only the local backend can execute allowlisted actions. Offline text uses the fixed command list. In live mode the model interprets natural phrasing, such as “switch the eyes on”. The backend validates the tool and its arguments in both modes. Either faceplate direction requires a fresh, one-time confirmation from the console. The app has no firmware or motor connection.
 
 The database records sessions, turns, transcripts, tool executions, profile settings, usage and recording metadata. Audio files live in the app container's `/app/.data/<session-id>/` directory on the recordings volume. Set `RECORDING_DAYS` in `.env` to change the 30-day default. Cleanup runs on startup and hourly while running. Transcript and cost records persist until explicitly removed. This local version requires no AWS account. S3 storage and a shared deployment are future work.
 
@@ -76,7 +76,7 @@ With the tracing stack running, launch the test console in a terminal:
 docker compose -f compose.yaml -f compose.tracing.yaml run --rm -p 127.0.0.1:8766:8000 app uvicorn tests.trace_console:app --host 0.0.0.0 --port 8000
 ```
 
-Open [localhost:8766](http://localhost:8766), select the OpenAI profile, start a session, and hold the talk button briefly. This console connects to a local scripted provider. Any audio input produces the test transcript “turn on the lights”, a tool call, and a short silent WAV. Wait for **Ready**, then inspect the resulting turn in Phoenix. Test ledger entries live in the separate Postgres schema `jarvis_trace_test`. Press Ctrl-C in the test console terminal when done.
+Open [localhost:8766](http://localhost:8766), select the OpenAI profile, start a session, and hold the talk button briefly. This console connects to a local scripted provider. Any audio input produces the test transcript “Could you switch the eyes on?”, a tool call, and a short silent WAV. Wait for **Ready**, then inspect the resulting turn in Phoenix. Test ledger entries live in the separate Postgres schema `jarvis_trace_test`. Press Ctrl-C in the test console terminal when done.
 
 To stop the tracing stack while retaining its data:
 

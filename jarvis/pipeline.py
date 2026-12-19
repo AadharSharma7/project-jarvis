@@ -30,7 +30,7 @@ class Turn(FrameProcessor):
                 self.trace.root.add_event("first provider audio available")
             self.first_audio_ms = round(1000 * (time.monotonic() - self.started))
 
-    async def tool(self, action, args, text):
+    async def tool(self, action, args):
         span = (
             self.trace.child(
                 "helmet tool",
@@ -41,7 +41,7 @@ class Turn(FrameProcessor):
             else None
         )
         try:
-            result = self.helmet.run(action, args, text)
+            result = self.helmet.run(action, args)
             if span:
                 span.set_attribute("jarvis.outcome", result["status"])
             await self.log_tool(action, args, result)
