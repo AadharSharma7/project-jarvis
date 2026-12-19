@@ -1,6 +1,6 @@
 # Project Jarvis
 
-Jarvis is a local, push-to-talk voice assistant with a simulated Iron Man helmet. The browser console shows the conversation, selected model, helmet state and calculated AI costs. The Python backend runs Pipecat and records each turn in Postgres.
+Jarvis is a local voice assistant with a simulated Iron Man helmet. The browser console shows the conversation, selected model, helmet state and calculated AI costs. The Python backend runs Pipecat and records each turn in Postgres.
 
 ## Run locally
 
@@ -12,11 +12,11 @@ docker compose up --build --wait -d
 
 Open [the voice console](http://localhost:8765). Select **simulator** and start a session. Type “turn on the lights”, then “helmet status”. Ask “what did I just say?” to check session context. Try “close my helmet” and click **Confirm close** within ten seconds. Opening the faceplate likewise requires **Confirm open**. A new turn or a disconnect clears the pending request.
 
-The simulator uses a small set of text commands and synthesizes speech locally with eSpeak NG. Holding the talk button tests microphone capture and spoken playback. It gives a fixed acknowledgement of microphone input. OpenAI mode provides speech recognition and open-ended conversation.
+The simulator uses a small set of text commands and synthesizes speech locally with eSpeak NG. Pressing **Talk** and then **Stop and send** tests microphone capture and spoken playback. It gives a fixed acknowledgement of microphone input. OpenAI mode provides speech recognition and open-ended conversation.
 
 ## Use live voice
 
-Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to a billing-enabled key with access to `gpt-realtime-2.1` and `gpt-transcribe`. Run `docker compose up -d --wait` to pick up the change. Choose the OpenAI profile in a new session. Grant microphone permission on localhost and hold the talk button while speaking. Release to submit. The focused button also supports holding Space or Enter. Audio is limited to 30 seconds per turn. Replies play after the model finishes the turn.
+Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to a billing-enabled key with access to `gpt-realtime-2.1` and `gpt-transcribe`. Run `docker compose up -d --wait` to pick up the change. Choose the OpenAI profile in a new session. Grant microphone permission on localhost and press **Talk** once to record. Press **Stop and send** when you finish. With the button focused, Space or Enter also activates it. At 30 seconds the browser stops recording and sends the turn automatically. Replies play after the model finishes the turn.
 
 A live session sends audio, text and simulated tool results to OpenAI. The backend owns the key and keeps one provider connection per conversation. Each profile applies to a new session. Postgres stores its settings and instructions as a snapshot. The simulator and OpenAI are the two implemented adapters. Another provider requires a corresponding adapter.
 
@@ -54,7 +54,7 @@ Start Jarvis with the tracing override. It runs Phoenix locally at [localhost:60
 docker compose -f compose.yaml -f compose.tracing.yaml up --build -d --wait
 ```
 
-Open the [Jarvis console](http://localhost:8765), start an OpenAI session, hold the talk button, say “turn on the lights”, and let the spoken reply finish. This uses your configured OpenAI account. In Phoenix, open **Projects → jarvis → Spans** and click the latest **Jarvis turn**. Allow a few seconds for batched export. The **Sessions** tab groups turns from the same conversation.
+Open the [Jarvis console](http://localhost:8765), start an OpenAI session, press **Talk**, say “turn on the lights”, press **Stop and send**, and let the spoken reply finish. This uses your configured OpenAI account. In Phoenix, open **Projects → jarvis → Spans** and click the latest **Jarvis turn**. Allow a few seconds for batched export. The **Sessions** tab groups turns from the same conversation.
 
 A spoken light command normally shows these spans in time order:
 
@@ -76,7 +76,7 @@ With the tracing stack running, launch the test console in a terminal:
 docker compose -f compose.yaml -f compose.tracing.yaml run --rm -p 127.0.0.1:8766:8000 app uvicorn tests.trace_console:app --host 0.0.0.0 --port 8000
 ```
 
-Open [localhost:8766](http://localhost:8766), select the OpenAI profile, start a session, and hold the talk button briefly. This console connects to a local scripted provider. Any audio input produces the test transcript “Could you switch the eyes on?”, a tool call, and a short silent WAV. Wait for **Ready**, then inspect the resulting turn in Phoenix. Test ledger entries live in the separate Postgres schema `jarvis_trace_test`. Press Ctrl-C in the test console terminal when done.
+Open [localhost:8766](http://localhost:8766), select the OpenAI profile, start a session, press **Talk**, then press **Stop and send** after a moment. This console connects to a local scripted provider. Any audio input produces the test transcript “Could you switch the eyes on?”, a tool call, and a short silent WAV. Wait for **Ready**, then inspect the resulting turn in Phoenix. Test ledger entries live in the separate Postgres schema `jarvis_trace_test`. Press Ctrl-C in the test console terminal when done.
 
 To stop the tracing stack while retaining its data:
 

@@ -23,7 +23,7 @@
 
 ### MVP acceptance criteria
 
-- Press a talk button, speak a question and hear a coherent response through the helmet speaker.
+- Press the talk button once to record a question, press it again to send, and hear a coherent response through the helmet speaker.
 - Continue a multi-turn conversation in a single session.
 - Say “turn on the lights,” “turn off the lights,” “open my helmet” or “close my helmet”; receive the actual outcome, not a fabricated confirmation.
 - Closing requires an explicit current request, local physical confirmation and working safety interlocks. No automatic closure on startup or reconnect.
@@ -35,7 +35,7 @@
 
 ```mermaid
 flowchart TD
-    U[User] --> M[I2S microphone / push-to-talk]
+    U[User] --> M[I2S microphone / talk button]
     M --> E[ESP32-S3 with PSRAM]
     E <-->|Wi-Fi| H[iPhone hotspot]
     H <-->|Internet / TLS WebSocket| A[AWS ALB]
@@ -147,7 +147,7 @@ Keep secrets, Wi-Fi passwords, recordings and device private credentials out of 
 
 ## 6. Device protocol
 
-Use one authenticated WSS connection per helmet. For the first implementation, use push-to-talk and half-duplex audio: record while the button is held, send audio, then play the response. Do not capture while playing unless echo cancellation is implemented.
+Use one authenticated WSS connection per helmet. The talk button uses the same two presses as the browser. The first press starts recording, and the second stops recording and sends the turn. At 30 seconds the device stops and sends automatically. Use distinct short tones for the start and end of capture so the wearer can tell when the microphone is listening. Keep the microphone off while waiting for and playing the reply. Discard unfinished audio on disconnect. Opening or closing the faceplate requires a separate local confirmation for that direction.
 
 Proposed audio format: mono PCM signed 16-bit little-endian, 16 kHz for input, in 20 ms chunks (640 bytes each). Agree on output format separately (e.g. PCM16 at 24 kHz) and resample where necessary. Confirm actual formats supported by the chosen provider and audio driver. Buffer bounded amounts of audio; stop cleanly on disconnect. Use JSON text messages for metadata and binary WebSocket messages for audio. One active utterance per device initially; audio frames belong to the active turn.
 
@@ -235,7 +235,7 @@ Physical button events use the same safety state machine, except emergency cutof
 - Exit criterion: multi-turn text conversation plus simulated lights and faceplate commands.
 
 ### Step 2 — Local voice bot (days 2–4)
-- Use laptop microphone and speakers; record on push-to-talk.
+- Use laptop microphone and speakers; press once to record and again to send, with automatic send at 30 seconds.
 - Transcribe → model → synthesize speech.
 - Handle silence, API errors and turn timeout.
 - Exit criterion: spoken conversations and simulated commands work end to end.
@@ -258,7 +258,7 @@ Physical button events use the same safety state machine, except emergency cutof
 - Bench-test I2S microphone capture and playback independently.
 - Verify sample rate, channel selection, bit alignment and gain.
 - Send short captured recordings to backend; then play returned audio.
-- Add push-to-talk button, bounded buffers, timeouts and reconnect behavior.
+- Add the talk button with press-to-start and press-to-send behavior, bounded buffers, timeouts and reconnect behavior.
 - Exit criterion: actual ESP32 microphone → backend → speaker conversation. This is the main technical risk; prove it before shell assembly.
 
 ### Step 6 — Deploy backend (week 3)
@@ -318,7 +318,7 @@ MVP cost planning: reserve roughly $30–80/month for a small always-on task plu
 - [ ] Hardware: lights, buttons, limit sensors, obstruction test on fixture, mechanical release, independent cutoff, power loss and brownout.
 - [ ] Faults: disconnect mid-motion, backend restart, firmware watchdog reset, duplicate/expired movement commands, stuck sensor, no uncommanded movement after restart.
 - [ ] Power/thermal: peak current, regulator headroom, temperature under representative load, battery runtime, safe shutdown.
-- [ ] Privacy: no unintended audio capture; recording indicator/mute or push-to-talk; no raw audio in logs; document provider processing.
+- [ ] Privacy: no unintended audio capture; recording indicator and explicit microphone activation; no raw audio in logs; document provider processing.
 - [ ] End-to-end: user speaks, model selects correct tool, actual operation verified, voice confirms outcome.
 
 Measure turn latency (speech end to first playback), command round-trip, success/failure rate, reconnection time, memory/buffer use and battery runtime. Start with a few dozen repeatable bench tests; record actual measurements rather than claiming targets were achieved. A conversational target of roughly 2–5 seconds per turn is a starting objective, not a guarantee.

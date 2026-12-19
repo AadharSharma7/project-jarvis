@@ -1,9 +1,14 @@
 const el = id => document.getElementById(id);
-let socket, busy = false, ready = false, held = false, mic, playback, timeout;
+const sampleRate = 24000;
+const maxSeconds = 30;
+let socket, busy = false, ready = false, mic, playback;
 let profiles = [];
 function controls() {
   const disabled = !ready || busy;
-  for (const id of ['talk','message','send']) el(id).disabled = disabled;
+  el('talk').disabled = disabled;
+  el('message').disabled = el('send').disabled = disabled || Boolean(mic);
+  el('talk').textContent = mic ? (mic.recording ? 'Stop and send' : 'Cancel') : 'Talk';
+  el('talk').classList.toggle('active', Boolean(mic?.recording));
   el('profile').disabled = Boolean(socket);
   el('session').textContent = socket ? 'End session' : 'Start session';
 }
@@ -15,7 +20,7 @@ function line(who, message) {
 }
 function hint() {
   el('hint').textContent = profiles.find(p => p.id === el('profile').value)?.provider === 'local'
-    ? 'Offline simulator. Type commands to test actions, or hold to test audio capture.'
+    ? 'Offline simulator. Type commands to test actions, or press Talk to test audio capture.'
     : 'Live voice session. Provider usage is billable.';
 }
 let confirmation, expiryTimer;
@@ -43,57 +48,80 @@ function send(value) {
   socket.send(value);
 }
 function stopCapture(submit) {
-  held = false; clearTimeout(timeout);
-  const current = mic; mic = null;
-  el('talk').classList.remove('active');
+  const current = mic;
   if (!current) return;
-  current.stream.getTracks().forEach(t => t.stop());
-  current.node?.disconnect(); current.ctx.close();
-  if (!submit || !ready) return;
-  const chunks = current.chunks, length = chunks.reduce((n,c) => n+c.length,0);
-  if (length < 2400) { el('status').textContent = 'Hold a little longer'; return; }
-  const data = new Int16Array(Math.min(length,720000));
-  let offset = 0;
-  for (const chunk of chunks) {
-    for (const value of chunk) {
-      if (offset >= data.length) break;
-      data[offset++] = Math.max(-1,Math.min(1,value))*32767;
-    }
+  mic = null;
+  clearTimeout(current.timeout);
+  clearInterval(current.countdown);
+  current.stream?.getTracks().forEach(track => track.stop());
+  current.node?.disconnect();
+  current.ctx?.close();
+  controls();
+  if (!ready) return;
+  if (!submit || !current.recording || socket?.readyState !== WebSocket.OPEN) {
+    el('status').textContent = 'Recording canceled';
+    return;
   }
-  send(data.buffer);
+  if (current.samples < sampleRate / 10) {
+    el('status').textContent = 'Recording too short. Press Talk to try again.';
+    return;
+  }
+  send(current.audio.slice(0, current.samples).buffer);
 }
-let starting = false;
 async function record() {
-  if (!ready || busy || held || starting) return;
-  starting = true; held = true;
-  const activeSocket = socket;
-  let stream;
+  if (!ready || busy || mic) return;
+  const current = mic = {audio: new Int16Array(sampleRate * maxSeconds), samples: 0};
+  controls();
+  el('status').textContent = 'Starting microphone…';
   try {
-    stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true}});
-    if (!held || socket !== activeSocket) { stream.getTracks().forEach(t=>t.stop()); return; }
-    const ctx = new AudioContext({sampleRate:24000});
-    const current = mic = {stream,ctx,chunks:[]};
+    const stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true}});
+    if (current !== mic) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    current.stream = stream;
+    const ctx = current.ctx = new AudioContext({sampleRate});
     await ctx.audioWorklet.addModule('/mic.js');
     if (current !== mic) return;
-    current.node = new AudioWorkletNode(ctx,'capture');
-    current.node.port.onmessage = e => current.chunks.push(e.data);
-    ctx.createMediaStreamSource(stream).connect(current.node);
-    const mute = ctx.createGain(); mute.gain.value = 0;
-    current.node.connect(mute).connect(ctx.destination);
+    const node = current.node = new AudioWorkletNode(ctx, 'capture');
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    node.connect(mute).connect(ctx.destination);
     await ctx.resume();
     if (current !== mic) return;
-    el('talk').classList.add('active'); el('status').textContent = 'Recording…';
-    timeout = setTimeout(()=>stopCapture(true),30000);
-  } catch { stream?.getTracks().forEach(t=>t.stop()); stopCapture(false); el('status').textContent = 'Microphone unavailable. Check browser permission.'; }
-  finally { starting = false; }
+    node.port.onmessage = ({data}) => {
+      if (current !== mic) return;
+      for (const value of data) {
+        current.audio[current.samples++] = Math.max(-1, Math.min(1, value)) * 32767;
+        if (current.samples === current.audio.length) {
+          stopCapture(true);
+          return;
+        }
+      }
+    };
+    ctx.createMediaStreamSource(stream).connect(node);
+    current.recording = true;
+    el('status').textContent = 'Recording…';
+    controls();
+    const deadline = performance.now() + maxSeconds * 1000;
+    current.countdown = setInterval(() => {
+      const seconds = Math.ceil((deadline - performance.now()) / 1000);
+      if (seconds > 0 && seconds <= 5) el('status').textContent = `Sending in ${seconds}s…`;
+    }, 1000);
+    current.timeout = setTimeout(() => stopCapture(true), maxSeconds * 1000);
+  } catch {
+    if (current !== mic) return;
+    stopCapture(false);
+    el('status').textContent = 'Microphone unavailable. Check browser permission.';
+  }
 }
 const talk = el('talk');
-talk.onpointerdown = e => {talk.setPointerCapture(e.pointerId); record();};
-talk.onpointerup = ()=>stopCapture(true);
-talk.onpointercancel = ()=>stopCapture(false);
-talk.onkeydown = e => {if ([' ','Enter'].includes(e.key)) { e.preventDefault(); record(); }};
-talk.onkeyup = e => {if ([' ','Enter'].includes(e.key)) {e.preventDefault(); stopCapture(true);}};
-window.addEventListener('blur',()=>stopCapture(false));
+talk.onclick = () => { if (mic) stopCapture(true); else record(); };
+talk.onkeydown = event => {
+  if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
+};
+window.addEventListener('blur', () => { if (mic?.recording) stopCapture(false); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopCapture(false); });
 el('confirm').onclick = () => {
   if (!ready || !confirmation || socket.readyState !== WebSocket.OPEN) return;
   const {action, request_id} = confirmation;
@@ -101,10 +129,10 @@ el('confirm').onclick = () => {
   socket.send(JSON.stringify({type:'confirm', action, request_id}));
 };
 document.querySelector('form').onsubmit = e => {e.preventDefault(); const input=el('message');
-  if (input.value.trim() && !held) {send(JSON.stringify({text:input.value.trim()})); input.value='';}
+  if (input.value.trim() && !mic) {send(JSON.stringify({text:input.value.trim()})); input.value='';}
 };
 el('session').onclick = () => {
-  if (socket) {socket.close(); return;}
+  if (socket) {stopCapture(false); socket.close(); return;}
   el('log').replaceChildren(); el('cost').textContent='—'; el('coverage').textContent='';
   const ws = socket = new WebSocket('ws://'+location.host+'/ws/'+encodeURIComponent(el('profile').value));
   controls(); el('status').textContent='Connecting…';
