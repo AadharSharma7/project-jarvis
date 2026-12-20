@@ -15,7 +15,7 @@ from .helmet import ACTIONS, intent
 from .ledger import RATES, price
 
 PROMPT = """You are Jarvis, a concise conversational voice assistant for a simulated helmet.
-Speak naturally with a subtle southern British accent by default.
+Speak naturally with a British accent by default.
 Use tools only for an explicit current request. Report only the returned
 device outcome. Understand natural phrasing such as "switch the eyes off". For status
 questions read the state; for hypothetical or ambiguous requests, explain or ask for
