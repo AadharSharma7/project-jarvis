@@ -1,5 +1,6 @@
 """Second browser console for the offline Phoenix smoke test. Run via Compose."""
 
+import asyncio
 import math
 import os
 import struct
@@ -12,6 +13,8 @@ from websockets.asyncio.server import serve
 
 import jarvis.app as backend
 from jarvis import storage, telemetry
+from jarvis.database import connection_options
+from jarvis.migrate import check_schema, migrate
 from jarvis.providers import Realtime
 from tests.realtime_peer import peer
 
@@ -22,14 +25,13 @@ async def lifespan(app):
     os.environ["OPENAI_API_KEY"] = "local-protocol-double"
     storage.store = storage.RecordingStore(Path("/tmp/jarvis-test-recordings"), 30)
     pool = await asyncpg.create_pool(
-        os.environ["DATABASE_URL"],
+        **connection_options(),
         min_size=1,
         max_size=2,
         server_settings={"search_path": "jarvis_trace_test"},
     )
-    async with pool.acquire() as conn, conn.transaction():
-        await conn.execute("CREATE SCHEMA IF NOT EXISTS jarvis_trace_test")
-        await conn.execute((backend.HERE / "schema.sql").read_text())
+    async with pool.acquire() as conn:
+        await check_schema(conn)
     app.state.pool = pool
     tracing = telemetry.configure()
     try:
@@ -51,3 +53,18 @@ async def lifespan(app):
 
 app = backend.app
 app.router.lifespan_context = lifespan
+
+
+async def prepare_database():
+    conn = await asyncpg.connect(**connection_options())
+    try:
+        async with conn.transaction():
+            await conn.execute("CREATE SCHEMA IF NOT EXISTS jarvis_trace_test")
+            await conn.execute("SET LOCAL search_path TO jarvis_trace_test")
+            await migrate(conn)
+    finally:
+        await conn.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(prepare_database())

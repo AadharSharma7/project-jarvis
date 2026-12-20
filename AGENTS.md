@@ -8,6 +8,8 @@ Hosted browser routes require the configured owner's ALB-signed Cognito identity
 
 Postgres holds profile snapshots, tool results and call-level usage. Preserve the rates used for historical calculations. Missing usage leaves the charge unknown. Count each provider response once. Update the session aggregate and its tests when adding another billing unit.
 
+Put schema changes in a new numbered SQL migration. Run them with `python -m jarvis.migrate` before worker startup. Keep hosted database TLS verification and session ownership checks in place when changing connection or recovery code.
+
 Keep Compose recordings in the local volume and Fargate recordings in the configured S3 bucket. Preserve the 30-day default for both and retain the expiry record until the audio is removed.
 
 Keep helmet operations in the simulator. Use intent() for offline text. In live mode the model interprets the current request, and the backend validates the tool and arguments. Either faceplate direction needs fresh action-specific local confirmation, which expires on timeout, a subsequent turn or disconnect. A future physical controller must independently validate all motion and report its actual outcome.

@@ -16,6 +16,16 @@ The simulator uses a small set of text commands and synthesizes speech locally w
 
 The console uses `ws://` on HTTP and `wss://` on HTTPS. For local development, leave the hosted settings below blank and keep the default loopback port binding. Anyone with access to that local console is trusted.
 
+## Database migrations and RDS connections
+
+Compose runs a one-shot `migrate` service after Postgres becomes healthy and before the web app starts. Its successful exit is expected. The release command is `python -m jarvis.migrate`. It applies the numbered SQL files in `jarvis/migrations/` transactionally and records each applied version in `jarvis_migrations`. Repeating the command on the same database is safe. The first run also upgrades an existing Compose database in place. Web workers check the migration ledger and refuse to serve with pending migrations.
+
+For RDS, use the database endpoint hostname in `DATABASE_URL` and mount the current AWS RDS CA bundle read-only in the container. Set `JARVIS_DB_CA_FILE` to its path for **both the migration job and the web task**. Both verify the certificate chain and the database hostname. Hosted mode requires the CA file. Compose's private local Postgres works with the existing defaults. At release time, run the migration command once against the intended database before starting the new workers. [Amazon RDS PostgreSQL TLS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html)
+
+Jarvis holds a Postgres session-level advisory lock on the dedicated connection for each active conversation. When another worker starts, it can recover abandoned sessions whose database connections have gone away. Active sessions keep their turns, cost records, and WebSockets on the original worker. If that worker stops, its WebSocket disconnects. Legacy open sessions created before ownership tracking are left untouched because their owner cannot be verified. Connect directly to Postgres or use session pooling for this lock to span the conversation.
+
+Only `GET /healthz` accepts the task-IP Host header used by ALB target checks. It checks the database and returns a small readiness response. The console, Analytics and WebSocket still enforce their host and identity checks.
+
 ## Hosted browser sign-in
 
 The hosted console uses Cognito managed login through an AWS Application Load Balancer (ALB). Signing in once covers the console, Analytics, and the voice WebSocket. Jarvis verifies the ALB-signed identity and requires the configured owner's Cognito subject on every protected HTTP request and WebSocket handshake. The backend also checks the WebSocket origin. An existing connection expires at the signed credential's expiration or after one hour, whichever comes first. **Sign out** closes the current tab’s socket, clears the ALB session cookies, and redirects to Cognito logout.
@@ -80,6 +90,8 @@ docker compose logs app
 docker compose -f compose.yaml -f compose.tracing.yaml down
 ```
 
+The suite includes a two-worker test using an isolated database schema and a local Realtime provider double. To repeat the certificate checks, run `./tests/test-db-tls.sh` from the host with the local Compose stack running and OpenSSL installed. It creates a disposable TLS-enabled Postgres server on an isolated Docker network, runs the migration, verifies the app pool uses TLS, checks invalid certificates, and removes the test resources.
+
 To diagnose a failed turn, run `docker compose logs --tail 100 --timestamps -f app`. A Jarvis error entry includes the turn ID, session ID, stage, and exception type. For example, `stage=provider_connect` identifies the WebSocket handshake, while `stage=provider_session_setup` covers configuring the established connection. Transcription, realtime generation, tool execution, recording, and reply delivery have their own stage labels. The traceback includes filenames, line numbers, functions, and chained exception types. Jarvis omits raw exception messages, source lines, and local variable values because they can contain credentials or conversation content.
 
 Tests cover command intent and confirmation, cached usage accounting, a local OpenAI protocol double, and a simulator conversation against the running server and Postgres. The simulator test leaves a session with synthetic recordings for inspection. The protocol test rolls back its database transaction. For a live check, ask a spoken question, follow up with “turn on the lights”, then inspect the reply, state and individual charges in the console.
@@ -124,6 +136,7 @@ Enabled traces persist conversation text and tool payloads in the Phoenix volume
 With the tracing stack running, launch the test console in a terminal:
 
 ```sh
+docker compose exec -T app python -m tests.trace_console
 docker compose -f compose.yaml -f compose.tracing.yaml run --rm -p 127.0.0.1:8766:8000 app uvicorn tests.trace_console:app --host 0.0.0.0 --port 8000
 ```
 

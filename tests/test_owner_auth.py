@@ -146,8 +146,11 @@ class OwnerAccess(unittest.IsolatedAsyncioTestCase):
                         self.fail("unauthorized socket accepted")
         async with self.http.get("/", headers={"Host": "localhost"}) as r:
             self.assertEqual(r.status, 401)
-        async with self.http.get("/healthz") as r:
+        probe_headers = {"Host": "10.0.0.10:8000", "User-Agent": "ELB-HealthChecker/2.0"}
+        async with self.http.get("/healthz", headers=probe_headers) as r:
             self.assertEqual(r.status, 200)
+        async with self.http.get("/api/analytics/sessions", headers=probe_headers) as r:
+            self.assertEqual(r.status, 400)
         async with self.http.post(
             "/logout",
             headers={

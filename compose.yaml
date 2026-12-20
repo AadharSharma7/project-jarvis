@@ -12,6 +12,14 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+  migrate:
+    build: .
+    command: ["python", "-m", "jarvis.migrate"]
+    environment:
+      DATABASE_URL: postgresql://jarvis:local-development@db/jarvis
+    depends_on:
+      db:
+        condition: service_healthy
   app:
     build: .
     ports:
@@ -24,6 +32,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       DATABASE_URL: postgresql://jarvis:local-development@db/jarvis
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}

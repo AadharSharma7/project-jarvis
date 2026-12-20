@@ -7,6 +7,7 @@ import traceback
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
 
 import asyncpg
 from fastapi import (
@@ -23,7 +24,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import analytics, storage, telemetry
 from .auth import OwnerAuth, OwnerOnly
+from .database import connection_options
 from .helmet import Helmet
+from .migrate import check_schema
 from .pipeline import Turn
 from .providers import PROMPT, Demo, Realtime
 
@@ -88,31 +91,50 @@ def log_turn_failure(session, tid, stage, exc):
     )
 
 
+async def recover_abandoned(conn):
+    async with conn.transaction():
+        rows = await conn.fetch("""
+            SELECT id FROM sessions WHERE ended_at IS NULL AND owner_key IS NOT NULL
+              AND pg_try_advisory_xact_lock(owner_key) FOR UPDATE SKIP LOCKED
+        """)
+        if rows:
+            ids = [row["id"] for row in rows]
+            await conn.execute("""
+                UPDATE model_calls c SET status='interrupted',ended_at=now() FROM turns t
+                WHERE c.turn_id=t.id AND t.session_id=ANY($1::uuid[]) AND c.status='pending'
+            """, ids)
+            await conn.execute("""
+                UPDATE turns SET status='interrupted',ended_at=now()
+                WHERE session_id=ANY($1::uuid[]) AND status='running'
+            """, ids)
+            await conn.execute("UPDATE sessions SET ended_at=now() WHERE id=ANY($1::uuid[])", ids)
+
+
 @asynccontextmanager
 async def lifespan(app):
-    pool = await asyncpg.create_pool(os.environ["DATABASE_URL"], min_size=1, max_size=8)
-    app.state.pool = pool
-    async with pool.acquire() as c, c.transaction():
-        await c.execute((HERE / "schema.sql").read_text())
-        # This local application runs one process. Recover interrupted sessions on boot.
-        await c.execute(
-            "UPDATE turns SET status='interrupted',ended_at=now() WHERE status='running'"
-        )
-        await c.execute(
-            "UPDATE model_calls SET status='interrupted',ended_at=now() WHERE status='pending'"
-        )
-        await c.execute("UPDATE sessions SET ended_at=now() WHERE ended_at IS NULL")
-    tracing = telemetry.configure()
-    cleaner = asyncio.create_task(storage.store.cleanup(pool))
-    try:
-        yield
-    finally:
-        cleaner.cancel()
-        with suppress(asyncio.CancelledError):
-            await cleaner
-        await pool.close()
-        if tracing:
-            await asyncio.to_thread(tracing.shutdown)
+    async with asyncpg.create_pool(**connection_options(), min_size=1, max_size=8) as pool:
+        app.state.pool = pool
+        async with pool.acquire() as conn:
+            await check_schema(conn)
+            await recover_abandoned(conn)
+        tracing = telemetry.configure()
+        cleaner = asyncio.create_task(storage.store.cleanup(pool))
+        try:
+            yield
+        finally:
+            cleaner.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleaner
+            if tracing:
+                await asyncio.to_thread(tracing.shutdown)
+
+
+class BrowserHostMiddleware(TrustedHostMiddleware):
+    async def __call__(self, scope, receive, send):
+        # The ALB probes the task IP. Only this exact, read-only route is host-independent.
+        if scope["type"] == "http" and scope["method"] == "GET" and scope["path"] == "/healthz":
+            return await self.app(scope, receive, send)
+        return await super().__call__(scope, receive, send)
 
 
 app = FastAPI(lifespan=lifespan)
@@ -123,7 +145,7 @@ if PUBLIC_ORIGIN:
 if OWNER_AUTH:
     app.add_middleware(OwnerOnly, auth=OWNER_AUTH)
 app.add_middleware(
-    TrustedHostMiddleware,
+    BrowserHostMiddleware,
     allowed_hosts=allowed_hosts,
     www_redirect=False,
 )
@@ -421,17 +443,23 @@ async def run_session(ws, profile):
             await ws.close(code=1008)
             return
         config["instructions"] = PROMPT
-        sid = await conn.fetchval(
-            "INSERT INTO sessions(profile_id,config) VALUES ($1,$2) RETURNING id",
-            profile,
-            json.dumps(config),
-        )
+        sid = uuid4()
+        owner_key = int.from_bytes(sid.bytes[:8], "big", signed=True)
+        # The socket owns this pooled connection for its entire lifetime. Acquire
+        # the lock before the session becomes visible to another worker.
+        async with conn.transaction():
+            await conn.execute("SELECT pg_advisory_lock($1::bigint)", owner_key)
+            await conn.execute(
+                "INSERT INTO sessions(id,profile_id,config,owner_key) VALUES ($1,$2,$3,$4)",
+                sid, profile, json.dumps(config), owner_key,
+            )
         try:
             await conversation(ws, conn, sid, config)
         except (WebSocketDisconnect, TypeError, ValueError):
             pass
         finally:
             await conn.execute("UPDATE sessions SET ended_at=now() WHERE id=$1", sid)
+            await conn.execute("SELECT pg_advisory_unlock($1::bigint)", owner_key)
 
 
 app.mount("/", StaticFiles(directory=HERE / "static", html=True), name="console")
