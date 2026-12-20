@@ -148,7 +148,10 @@ el('session').onclick = () => {
   // Unlock playback from the user's Start session gesture.
   const output = live ? new AudioContext({latencyHint:'interactive'}) : null;
   output?.resume().catch(() => {});
-  const ws = socket = new WebSocket('ws://'+location.host+'/ws/'+encodeURIComponent(profile)+(live?'?audio=pcm16':''));
+  const url = new URL('/ws/' + encodeURIComponent(profile), location.origin);
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  if (live) url.searchParams.set('audio', 'pcm16');
+  const ws = socket = new WebSocket(url);
   ws.binaryType = 'arraybuffer';
   let stream;
   function report(turnId, event) {
@@ -207,11 +210,14 @@ el('session').onclick = () => {
     if (m.type==='confirmed') {state(m.state); line('Helmet simulator',m.state.status+' · '+m.state.faceplate);}
     if (m.type==='error') {stream?.dispose(); stream=null; line('Session',m.message); idle();}
   };
-  ws.onclose = ()=>{stream?.dispose(); output?.close(); socket=null; ready=false; busy=false; stopCapture(false); playback?.pause();
-    clearConfirmation(); el('status').textContent='Disconnected'; controls();};
+  ws.onclose = event=>{stream?.dispose(); output?.close(); socket=null; ready=false; busy=false; stopCapture(false); playback?.pause();
+    clearConfirmation(); el('status').textContent=event.reason==='Sign-in expired'?'Session expired. Reload to continue.':'Disconnected'; controls();};
 };
 try {
-  profiles = await (await fetch('/api/profiles')).json();
+  const response = await fetch('/api/profiles');
+  el('logout').hidden = response.headers.get('X-Jarvis-Auth') !== 'cognito';
+  el('logout').onsubmit = () => { stopCapture(false); socket?.close(); };
+  profiles = await response.json();
   for (const p of profiles) {
     const option = new Option(p.model+(p.available?'':' (API key required)'),p.id);
     option.disabled=!p.available; el('profile').add(option);

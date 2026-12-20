@@ -2,23 +2,63 @@ import asyncio
 import json
 import logging
 import os
+import re
 import traceback
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import asyncpg
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import analytics, storage, telemetry
+from .auth import OwnerAuth, OwnerOnly
 from .helmet import Helmet
 from .pipeline import Turn
 from .providers import PROMPT, Demo, Realtime
 
 HERE = Path(__file__).parent
 log = logging.getLogger("jarvis")
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+
+
+def public_origin(value):
+    if not value:
+        return None
+    origin = value.lower().removesuffix("/")
+    if not re.fullmatch(r"https://[a-z0-9.-]+(?::[0-9]+)?", origin):
+        raise ValueError(
+            "JARVIS_PUBLIC_ORIGIN must be an HTTPS origin with a hostname and optional port"
+        )
+    url = urlsplit(origin)
+    port = url.port
+    return f"https://{url.hostname}:{port}" if port not in (None, 443) else f"https://{url.hostname}"
+
+
+PUBLIC_ORIGIN = public_origin(os.getenv("JARVIS_PUBLIC_ORIGIN"))
+OWNER_AUTH = OwnerAuth.from_env(PUBLIC_ORIGIN)
+
+
+def allowed_socket_origin(origin, host, configured_origin):
+    # TrustedHostMiddleware has already validated the Host header.
+    host = host.lower()
+    hostname = re.sub(r":[0-9]+$", "", host)
+    if hostname in LOCAL_HOSTS and origin == f"http://{host}":
+        return True
+    return (
+        origin == configured_origin
+        and f"https://{host.removesuffix(':443')}" == configured_origin
+    )
 
 
 def log_turn_failure(session, tid, stage, exc):
@@ -77,13 +117,22 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(analytics.router)
+allowed_hosts = list(LOCAL_HOSTS)
+if PUBLIC_ORIGIN:
+    allowed_hosts.append(urlsplit(PUBLIC_ORIGIN).hostname)
+if OWNER_AUTH:
+    app.add_middleware(OwnerOnly, auth=OWNER_AUTH)
 app.add_middleware(
-    TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"]
+    TrustedHostMiddleware,
+    allowed_hosts=allowed_hosts,
+    www_redirect=False,
 )
 
 
 @app.get("/api/profiles")
-async def profiles():
+async def profiles(response: Response):
+    if OWNER_AUTH:
+        response.headers["X-Jarvis-Auth"] = "cognito"
     rows = await app.state.pool.fetch(
         "SELECT * FROM profiles ORDER BY is_default DESC,id"
     )
@@ -97,6 +146,20 @@ async def profiles():
         }
         for r in rows
     ]
+
+
+@app.post("/logout")
+async def logout(request: Request):
+    if not OWNER_AUTH or request.headers.get("origin") != PUBLIC_ORIGIN:
+        raise HTTPException(403)
+    query = urlencode({"client_id": OWNER_AUTH.client, "logout_uri": PUBLIC_ORIGIN + "/signed-out"})
+    response = RedirectResponse(f"https://{OWNER_AUTH.login_domain}/logout?{query}", status_code=303)
+    # ALB can split its default session cookie into numbered shards.
+    for name in request.cookies:
+        if re.fullmatch(r"AWSELBAuthSessionCookie(?:-[0-9]+)?", name):
+            response.delete_cookie(name, secure=True, httponly=True)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/healthz")
@@ -273,6 +336,15 @@ async def conversation(ws, conn, session, config):
                     turn.trace.sent_audio()
                 elif not output:
                     turn.trace.end("no_audio")
+            except asyncio.CancelledError:
+                if tid is not None:
+                    await conn.execute(
+                        "UPDATE turns SET ended_at=now(),status='interrupted' WHERE id=$1 AND status='running'", tid
+                    )
+                    await conn.execute(
+                        "UPDATE model_calls SET ended_at=now(),status='interrupted' WHERE turn_id=$1 AND status='pending'", tid
+                    )
+                raise
             except Exception as exc:  # noqa: BLE001 - record the failure before cleanup
                 log_turn_failure(
                     session, tid, turn.stage if turn else "create_turn", exc
@@ -316,11 +388,24 @@ async def conversation(ws, conn, session, config):
 
 @app.websocket("/ws/{profile}")
 async def socket(ws: WebSocket, profile: str):
-    origin = urlsplit(ws.headers.get("origin", ""))
-    if origin.scheme != "http" or origin.netloc != ws.headers.get("host"):
+    origins = ws.headers.getlist("origin")
+    if len(origins) != 1 or not allowed_socket_origin(
+        origins[0], ws.headers.get("host", ""), PUBLIC_ORIGIN
+    ):
         await ws.close(code=1008)
         return
     await ws.accept()
+    deadline = asyncio.timeout_at(ws.scope.get("jarvis.auth_deadline"))
+    try:
+        async with deadline:
+            await run_session(ws, profile)
+    except TimeoutError:
+        if not deadline.expired():
+            raise
+        await ws.close(code=1008, reason="Sign-in expired")
+
+
+async def run_session(ws, profile):
     async with app.state.pool.acquire() as conn:
         raw = await conn.fetchval("SELECT config FROM profiles WHERE id=$1", profile)
         config = json.loads(raw) if raw else {}

@@ -1,6 +1,7 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,"><title>Jarvis · Voice console</title><link rel="stylesheet" href="/style.css">
-<header><b>JARVIS</b><nav aria-label="Workspace"><a href="#conversation" id="nav-conversation" aria-current="page">Conversation</a><a href="#analytics" id="nav-analytics">Analytics</a></nav><small id="status" role="status">Loading profiles…</small></header>
+<header><b>JARVIS</b><nav aria-label="Workspace"><a href="#conversation" id="nav-conversation" aria-current="page">Conversation</a><a href="#analytics" id="nav-analytics">Analytics</a></nav><small id="status" role="status">Loading profiles…</small>
+<form id="logout" action="/logout" method="post" hidden><button>Sign out</button></form></header>
 <main id="conversation"><aside><h2>Session</h2><label for="profile">Model profile</label><select id="profile"></select>
 <button id="session">Start session</button><p id="hint"></p><hr><h2>Helmet simulator</h2><dl><dt>Eye lights</dt><dd id="lights">—</dd><dt>Faceplate</dt><dd id="plate">—</dd></dl>
 <button hidden id="confirm">Confirm movement</button><hr><h2>Session AI cost</h2><strong id="cost">—</strong><p id="coverage"></p></aside>

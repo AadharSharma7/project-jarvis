@@ -14,6 +14,27 @@ Open [the voice console](http://localhost:8765). Select **simulator** and start 
 
 The simulator uses a small set of text commands and synthesizes speech locally with eSpeak NG. Pressing **Talk** and then **Stop and send** tests microphone capture and spoken playback. It gives a fixed acknowledgement of microphone input. OpenAI mode provides speech recognition and open-ended conversation.
 
+The console uses `ws://` on HTTP and `wss://` on HTTPS. For local development, leave the hosted settings below blank and keep the default loopback port binding. Anyone with access to that local console is trusted.
+
+## Hosted browser sign-in
+
+The hosted console uses Cognito managed login through an AWS Application Load Balancer (ALB). Signing in once covers the console, Analytics, and the voice WebSocket. Jarvis verifies the ALB-signed identity and requires the configured owner's Cognito subject on every protected HTTP request and WebSocket handshake. The backend also checks the WebSocket origin. An existing connection expires at the signed credential's expiration or after one hour, whichever comes first. **Sign out** closes the current tab’s socket, clears the ALB session cookies, and redirects to Cognito logout.
+
+Set these server-side values together for hosted mode. A partial configuration prevents startup. The IDs below refer to your own AWS resources.
+
+| Setting | Value |
+|---|---|
+| `JARVIS_PUBLIC_ORIGIN` | Exact HTTPS console origin, such as `https://jarvis.example.com`, including any nonstandard port |
+| `JARVIS_ALB_ARN` | Full application load balancer ARN in a commercial AWS region |
+| `JARVIS_COGNITO_ISSUER` | Exact issuer for your user pool, usually `https://cognito-idp.<region>.amazonaws.com/<pool-id>` |
+| `JARVIS_COGNITO_CLIENT_ID` | App client ID used by the ALB’s Cognito action |
+| `JARVIS_OWNER_SUB` | Your user's immutable **sub** attribute in that user pool |
+| `JARVIS_COGNITO_DOMAIN` | Cognito managed login hostname, without a scheme or path |
+
+For the future AWS deployment, disable self-registration and provision the owner's account. The HTTPS listener must authenticate with Cognito before forwarding browser traffic, including `/api/*` and `/ws/*`. Use the default ALB cookie name, preserve the browser-facing Host header, and restrict incoming task traffic to the ALB. Register `<public-origin>/oauth2/idpresponse` as the app client's callback and `<public-origin>/signed-out` as an allowed sign-out URL. Serve that exact signed-out path as a public fixed response at the ALB. The app's internal `GET /healthz` probe needs no identity. Allow the app to fetch verification keys over HTTPS from the AWS ALB key endpoint in the signer's region. [AWS ALB authentication](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/listener-authenticate-users.html)
+
+To exercise hosted access locally, run `docker compose exec -T app python -m unittest tests.test_owner_auth -v` with the ordinary local stack running. This starts a temporary app with test identities, a local signing key and real HTTP/WebSocket connections. No Cognito pool or AWS credentials are needed.
+
 ## Use live voice
 
 Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to a billing-enabled key with access to `gpt-realtime-2.1` and `gpt-transcribe`. Run `./run-local.sh` again to pick up the change. Choose the OpenAI profile in a new session. Grant microphone permission on localhost and press **Talk** once to record. Press **Stop and send** when you finish. With the button focused, Space or Enter also activates it. At 30 seconds the browser stops recording and sends the turn automatically. In live mode, the browser plays reply audio as the provider delivers it. The console shows the final transcript, tool state, and cost when the turn completes. You can speak again once playback finishes.

@@ -1,5 +1,6 @@
 pipecat-ai==1.18.0
 fastapi==0.166.0
+PyJWT[crypto]==2.15.1
 uvicorn==0.56.0
 boto3==1.44.6
 asyncpg==0.32.0

@@ -4,6 +4,8 @@ Read readme.md for the current local workflow. Project_JARVIS.md describes the l
 
 The browser sends bounded, mono PCM16 at 24 kHz over a same-origin WebSocket. FastAPI owns each conversation, Pipecat processes turns, and the provider adapter owns model-specific events. Keep model credentials server-side. Keep audio and private configuration outside Git.
 
+Hosted browser routes require the configured owner's ALB-signed Cognito identity, including Analytics, static assets and WebSocket upgrades. Keep the existing origin check alongside authentication. Local development uses the loopback-only Compose binding.
+
 Postgres holds profile snapshots, tool results and call-level usage. Preserve the rates used for historical calculations. Missing usage leaves the charge unknown. Count each provider response once. Update the session aggregate and its tests when adding another billing unit.
 
 Keep Compose recordings in the local volume and Fargate recordings in the configured S3 bucket. Preserve the 30-day default for both and retain the expiry record until the audio is removed.
