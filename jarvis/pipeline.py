@@ -12,10 +12,11 @@ from .helmet import ACTIONS
 
 
 class Turn(FrameProcessor):
-    def __init__(self, conn, turn_id, provider, helmet):
+    def __init__(self, conn, turn_id, provider, helmet, *, send_chunk=None):
         super().__init__()
         self.conn = conn
         self.turn_id = turn_id
+        self.send_chunk = send_chunk
         self.provider = provider
         self.helmet = helmet
         self.started = time.monotonic()

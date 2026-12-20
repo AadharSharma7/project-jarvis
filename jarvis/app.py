@@ -82,15 +82,53 @@ async def conversation(ws, conn, session, config):
     await ws.send_json(
         {"type": "ready", "session": str(session), "state": helmet.result("ready")}
     )
+    # Read playback acknowledgements while the turn is still generating audio.
+    # Keep database work serialized on the conversation's single connection.
+    incoming = asyncio.Queue(maxsize=1)
+
+    async def read_messages():
+        try:
+            while True:
+                message = await ws.receive()
+                if message["type"] == "websocket.disconnect":
+                    break
+                pcm = message.get("bytes") or b""
+                msg = json.loads(message.get("text") or "{}")
+                if not isinstance(msg, dict):
+                    raise TypeError("Expected control object")
+                if msg.get("type") == "playback" and msg.get("event") == "playing":
+                    if last_turn and msg.get("turn_id") == last_turn.turn_id:
+                        last_turn.trace.browser(
+                            "playing", msg.get("send_to_playback_ms")
+                        )
+                    continue
+                await incoming.put((pcm, msg))
+        except (WebSocketDisconnect, ValueError, TypeError):
+            pass
+        except Exception as exc:  # noqa: BLE001 - propagate reader failures to the owning task
+            await incoming.put(exc)
+            return
+        await incoming.put(None)
+
+    streaming = (
+        config["provider"] == "openai" and ws.query_params.get("audio") == "pcm16"
+    )
+
+    async def send_chunk(turn, chunk, first):
+        if first:
+            await ws.send_json(
+                {"type": "audio_start", "turn_id": turn.turn_id, "rate": 24000}
+            )
+        await ws.send_bytes(chunk)
+        if first:
+            turn.trace.sent_audio("streamed")
+
+    reader = asyncio.create_task(read_messages())
     try:
-        while True:
-            message = await ws.receive()
-            if message["type"] == "websocket.disconnect":
-                break
-            pcm = message.get("bytes") or b""
-            msg = json.loads(message.get("text") or "{}")
-            if not isinstance(msg, dict):
-                raise TypeError("Expected control object")
+        while (message := await incoming.get()) is not None:
+            if isinstance(message, Exception):
+                raise message
+            pcm, msg = message
             if msg.get("type") == "end":
                 break
             if msg.get("type") == "playback":
@@ -124,7 +162,13 @@ async def conversation(ws, conn, session, config):
                 session,
                 text or None,
             )
-            turn = Turn(conn, tid, provider, helmet)
+            turn = Turn(
+                conn,
+                tid,
+                provider,
+                helmet,
+                send_chunk=send_chunk if streaming else None,
+            )
             if last_turn:
                 last_turn.trace.end("unacknowledged")
             turn.trace = telemetry.TurnTrace(session, tid, config)
@@ -192,12 +236,15 @@ async def conversation(ws, conn, session, config):
                     "state": helmet.console_state(),
                 }
             )
-            if output:
+            if output and not streaming:
                 await ws.send_bytes(playback)
                 turn.trace.sent_audio()
-            else:
+            elif not output:
                 turn.trace.end("no_audio")
     finally:
+        reader.cancel()
+        with suppress(asyncio.CancelledError):
+            await reader
         if last_turn:
             last_turn.trace.end("disconnected")
         await provider.close()

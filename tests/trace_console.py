@@ -1,6 +1,8 @@
 """Second browser console for the offline Phoenix smoke test. Run via Compose."""
 
+import math
 import os
+import struct
 from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
@@ -31,7 +33,13 @@ async def lifespan(app):
     app.state.pool = pool
     tracing = telemetry.configure()
     try:
-        async with serve(peer, "127.0.0.1", 0) as mock:
+        # Same paced 1.2-second tone for buffered and streaming playback checks.
+        tone = b"".join(
+            struct.pack("<h", round(1800 * math.sin(2 * math.pi * 440 * i / 24000)))
+            for i in range(2400)
+        )
+        script = partial(peer, chunks=(tone,) * 12, chunk_interval=0.1)
+        async with serve(script, "127.0.0.1", 0) as mock:
             port = mock.sockets[0].getsockname()[1]
             backend.Realtime = partial(Realtime, endpoint=f"ws://127.0.0.1:{port}")
             yield

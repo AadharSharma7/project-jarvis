@@ -177,10 +177,16 @@ class Realtime:
             while True:
                 e = await self.event()
                 if e["type"] == "response.output_audio.delta":
+                    chunk = base64.b64decode(e["delta"], validate=True)
+                    if not chunk:
+                        continue
+                    if len(chunk) % 2 or len(audio) + len(chunk) > 8_640_000:
+                        raise RuntimeError("Invalid response audio size")
+                    first = not audio
                     turn.first_audio()
-                    audio.extend(base64.b64decode(e["delta"]))
-                    if len(audio) > 8_640_000:
-                        raise RuntimeError("Response audio limit exceeded")
+                    audio.extend(chunk)
+                    if turn.send_chunk:
+                        await turn.send_chunk(turn, chunk, first)
                 elif e["type"] == "response.done":
                     break
             response = e["response"]

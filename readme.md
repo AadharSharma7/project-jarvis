@@ -16,7 +16,7 @@ The simulator uses a small set of text commands and synthesizes speech locally w
 
 ## Use live voice
 
-Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to a billing-enabled key with access to `gpt-realtime-2.1` and `gpt-transcribe`. Run `docker compose up -d --wait` to pick up the change. Choose the OpenAI profile in a new session. Grant microphone permission on localhost and press **Talk** once to record. Press **Stop and send** when you finish. With the button focused, Space or Enter also activates it. At 30 seconds the browser stops recording and sends the turn automatically. Replies play after the model finishes the turn.
+Copy `.env.example` to `.env` and set `OPENAI_API_KEY` to a billing-enabled key with access to `gpt-realtime-2.1` and `gpt-transcribe`. Run `docker compose up -d --wait` to pick up the change. Choose the OpenAI profile in a new session. Grant microphone permission on localhost and press **Talk** once to record. Press **Stop and send** when you finish. With the button focused, Space or Enter also activates it. At 30 seconds the browser stops recording and sends the turn automatically. In live mode, the browser plays reply audio as the provider delivers it. The console shows the final transcript, tool state, and cost when the turn completes. You can speak again once playback finishes.
 
 A live session sends audio, text and simulated tool results to OpenAI. The backend owns the key and keeps one provider connection per conversation. Each profile applies to a new session. Postgres stores its settings and instructions as a snapshot. The simulator and OpenAI are the two implemented adapters. Another provider requires a corresponding adapter.
 
@@ -64,7 +64,7 @@ A spoken light command normally shows these spans in time order:
 4. A second **realtime** covers the model's follow-up reply.
 5. **browser.playback** records the browser's playing acknowledgement and ends when the browser reports completion, interruption, or playback failure.
 
-The root events mark when Jarvis first has output audio and when it sends the reply to the browser. Playback timestamps are when the server receives browser acknowledgements. A disconnected client or missing acknowledgement is marked explicitly. If the client stays connected without acknowledging playback, the trace closes after 210 seconds. Text input skips transcription. The offline simulator exercises tools and playback without model calls.
+The root events mark when the first provider audio becomes available and when Jarvis sends the first audio to the browser. On the **browser.playback** span, compare **jarvis.send_to_playback_ms** across turns. The browser measures from sending the turn to the first playback indication (the Web Audio output clock for streaming or the media element's playing event for a WAV). This estimates what the listener experiences. Physical speaker latency can vary. **jarvis.playback_mode** identifies streamed PCM or buffered WAV playback. The span timestamps reflect the server receiving the acknowledgements. A disconnected client or missing acknowledgement is marked explicitly. If the client stays connected without acknowledging playback, the trace closes after 210 seconds. Text input skips transcription. The offline simulator exercises tools and playback without model calls.
 
 Trace attributes include the session and turn IDs, model, usage when available, and outcomes. Use the IDs to look up transcripts and usage in Postgres. Audio, transcripts, prompts, raw tool arguments and credentials stay out of spans. Jarvis's cost ledger remains the source for calculated session costs.
 
@@ -76,7 +76,7 @@ With the tracing stack running, launch the test console in a terminal:
 docker compose -f compose.yaml -f compose.tracing.yaml run --rm -p 127.0.0.1:8766:8000 app uvicorn tests.trace_console:app --host 0.0.0.0 --port 8000
 ```
 
-Open [localhost:8766](http://localhost:8766), select the OpenAI profile, start a session, press **Talk**, then press **Stop and send** after a moment. This console connects to a local scripted provider. Any audio input produces the test transcript “Could you switch the eyes on?”, a tool call, and a short silent WAV. Wait for **Ready**, then inspect the resulting turn in Phoenix. Test ledger entries live in the separate Postgres schema `jarvis_trace_test`. Press Ctrl-C in the test console terminal when done.
+Open [localhost:8766](http://localhost:8766), select the OpenAI profile, start a session, press **Talk**, then press **Stop and send** after a moment. This console connects to a local scripted provider. Any audio input produces the test transcript “Could you switch the eyes on?”, a tool call, and a 1.2-second test tone delivered in twelve paced chunks. Wait for **Ready**, then inspect the resulting turn in Phoenix. Test ledger entries live in the separate Postgres schema `jarvis_trace_test`. Press Ctrl-C in the test console terminal when done.
 
 To stop the tracing stack while retaining its data:
 

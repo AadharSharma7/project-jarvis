@@ -1,5 +1,6 @@
 """Scripted Realtime protocol peer for local integration checks."""
 
+import asyncio
 import base64
 import json
 from uuid import uuid4
@@ -13,6 +14,8 @@ async def peer(
     args=None,
     outcome="completed",
     reply="Lights are on.",
+    chunks=(bytes(4800),),
+    chunk_interval=0,
 ):
     async def next_event(kind):
         e = json.loads(await ws.recv())
@@ -70,10 +73,12 @@ async def peer(
     if action == "set_lights":
         assert state["lights"] is True
     await next_event("response.create")
-    await emit(
-        "response.output_audio.delta",
-        delta=base64.b64encode(bytes(4800)).decode(),
-    )
+    for chunk in chunks:
+        await emit(
+            "response.output_audio.delta", delta=base64.b64encode(chunk).decode()
+        )
+        if chunk_interval:
+            await asyncio.sleep(chunk_interval)
     await response(
         [{"type": "message", "content": [{"transcript": reply}]}],
         None,

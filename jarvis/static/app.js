@@ -1,8 +1,10 @@
+import { ReplyAudio } from './reply-audio.js';
 const el = id => document.getElementById(id);
 const sampleRate = 24000;
 const maxSeconds = 30;
 let socket, busy = false, ready = false, mic, playback;
 let profiles = [];
+let submittedAt;
 function controls() {
   const disabled = !ready || busy;
   el('talk').disabled = disabled;
@@ -45,6 +47,7 @@ function send(value) {
   if (!ready || busy) return;
   clearConfirmation();
   busy = true; controls(); el('status').textContent = 'Processing…';
+  submittedAt = performance.now();
   socket.send(value);
 }
 function stopCapture(submit) {
@@ -134,24 +137,35 @@ document.querySelector('form').onsubmit = e => {e.preventDefault(); const input=
 el('session').onclick = () => {
   if (socket) {stopCapture(false); socket.close(); return;}
   el('log').replaceChildren(); el('cost').textContent='—'; el('coverage').textContent='';
-  const ws = socket = new WebSocket('ws://'+location.host+'/ws/'+encodeURIComponent(el('profile').value));
+  const profile = el('profile').value;
+  const live = profiles.find(p => p.id === profile)?.provider === 'openai';
+  // Unlock playback from the user's Start session gesture.
+  const output = live ? new AudioContext({latencyHint:'interactive'}) : null;
+  output?.resume().catch(() => {});
+  const ws = socket = new WebSocket('ws://'+location.host+'/ws/'+encodeURIComponent(profile)+(live?'?audio=pcm16':''));
+  ws.binaryType = 'arraybuffer';
+  let stream;
+  function report(turnId, event) {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const message = {type:'playback', turn_id:turnId, event};
+    if (event === 'playing') message.send_to_playback_ms = Math.round(performance.now() - submittedAt);
+    ws.send(JSON.stringify(message));
+  }
   controls(); el('status').textContent='Connecting…';
   let replyTurn;
   ws.onmessage = async e => {
     if (typeof e.data !== 'string') {
-      const url = URL.createObjectURL(e.data);
+      if (stream) { stream.append(e.data); return; }
+      const url = URL.createObjectURL(new Blob([e.data], {type:'audio/wav'}));
       const audio = playback = new Audio(url);
       const turnId = replyTurn;
       let done = false;
-      const report = event => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({type:'playback',turn_id:turnId,event}));
-      };
       const finish = event => {
         if (done) return;
-        done = true; report(event); URL.revokeObjectURL(url);
+        done = true; report(turnId, event); URL.revokeObjectURL(url);
         if (socket===ws) idle();
       };
-      audio.onplaying = () => { if (!done) report('playing'); };
+      audio.onplaying = () => { if (!done) report(turnId, 'playing'); };
       audio.onended = () => finish('ended');
       audio.onerror = () => finish('error');
       audio.onpause = () => { if (!audio.ended) finish('interrupted'); };
@@ -164,18 +178,31 @@ el('session').onclick = () => {
     }
     const m=JSON.parse(e.data);
     if (m.type==='ready') {ready=true; idle(); state(m.state); el('cost').textContent='$0.00';}
+    if (m.type==='audio_start') {
+      stream = new ReplyAudio(output, m.rate, () => {
+        el('status').textContent = 'Playing reply';
+        report(m.turn_id, 'playing');
+      }, outcome => {
+        report(m.turn_id, outcome);
+        if (outcome !== 'ended') line('Playback', 'The browser could not finish playing the reply.');
+        stream = null;
+        idle();
+      });
+    }
     if (m.type==='turn') {
       replyTurn = m.turn_id;
       line('You',m.user); line('Jarvis',m.reply); state(m.state);
       el('cost').textContent='$'+Number(m.cost).toFixed(6);
       el('coverage').textContent=m.unknown ? m.unknown+' calls with unknown cost' : 'Known AI service usage';
       for (const c of m.calls) line(c.stage, c.model+' · '+(c.calculated_usd===null?'unknown cost':'$'+c.calculated_usd));
-      if (m.has_audio) el('status').textContent='Playing reply'; else idle();
+      if (stream) stream.end();
+      else if (m.has_audio) el('status').textContent='Playing reply';
+      else idle();
     }
     if (m.type==='confirmed') {state(m.state); line('Helmet simulator',m.state.status+' · '+m.state.faceplate);}
-    if (m.type==='error') {line('Session',m.message); idle();}
+    if (m.type==='error') {stream?.dispose(); stream=null; line('Session',m.message); idle();}
   };
-  ws.onclose = ()=>{socket=null; ready=false; busy=false; stopCapture(false); playback?.pause();
+  ws.onclose = ()=>{stream?.dispose(); output?.close(); socket=null; ready=false; busy=false; stopCapture(false); playback?.pause();
     clearConfirmation(); el('status').textContent='Disconnected'; controls();};
 };
 try {

@@ -19,7 +19,7 @@ class PlaybackTrace(unittest.IsolatedAsyncioTestCase):
                     "local-session", 1, {"provider": "local", "model": "simulator"}
                 )
                 turn.sent_audio()
-                turn.browser("playing")
+                turn.browser("playing", 123)
                 if outcome == "disconnected":
                     turn.end(outcome)
                 else:
@@ -29,6 +29,7 @@ class PlaybackTrace(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     [s.name for s in spans], ["browser.playback", "Jarvis turn"]
                 )
+                self.assertEqual(spans[0].attributes["jarvis.send_to_playback_ms"], 123)
                 self.assertEqual(spans[0].parent.span_id, spans[1].context.span_id)
                 self.assertTrue(
                     all(s.attributes["jarvis.outcome"] == outcome for s in spans)

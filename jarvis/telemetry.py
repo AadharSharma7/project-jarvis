@@ -81,13 +81,15 @@ class TurnTrace:
         self.call.end()
         self.call = None
 
-    def sent_audio(self):
+    def sent_audio(self, mode="buffered"):
+        self.attributes["jarvis.playback_mode"] = mode
+        self.root.set_attribute("jarvis.playback_mode", mode)
         self.root.add_event("reply sent to browser")
         self.timer = asyncio.get_running_loop().call_later(
             210, self.end, "unacknowledged"
         )
 
-    def browser(self, event):
+    def browser(self, event, send_to_playback_ms=None):
         if (
             self.done
             or self.timer is None
@@ -97,6 +99,10 @@ class TurnTrace:
         if self.playback is None:
             self.playback = self.child("browser.playback", "CHAIN")
         if event == "playing":
+            if type(send_to_playback_ms) is int and 0 <= send_to_playback_ms <= 270000:
+                self.playback.set_attribute(
+                    "jarvis.send_to_playback_ms", send_to_playback_ms
+                )
             self.playback.add_event("playing")
         else:
             self.end(event)

@@ -33,20 +33,31 @@ class RealtimeSession(unittest.IsolatedAsyncioTestCase):
             tid = await db.fetchval(
                 "INSERT INTO turns(session_id) VALUES ($1) RETURNING id", sid
             )
-            async with asyncio.timeout(15), serve(peer, "127.0.0.1", 0) as server:
+            chunks = (bytes(2400), b"\0\1" * 1200)
+            received = []
+
+            async def receive_chunk(turn, data, first):
+                self.assertEqual(first, not received)
+                received.append(data)
+                self.assertIsNone(turn.result)
+
+            script = partial(peer, chunks=chunks)
+            async with asyncio.timeout(15), serve(script, "127.0.0.1", 0) as server:
                 port = server.sockets[0].getsockname()[1]
                 provider = Realtime(cfg, endpoint=f"ws://127.0.0.1:{port}")
                 try:
                     with patch.dict(os.environ, OPENAI_API_KEY="local-test-only"):
-                        result = await Turn(db, tid, provider, Helmet()).run_turn(
-                            "", bytes(48000)
+                        turn = Turn(
+                            db, tid, provider, Helmet(), send_chunk=receive_chunk
                         )
+                        result = await turn.run_turn("", bytes(48000))
+                    self.assertEqual(received, list(chunks))
                     self.assertEqual(
                         result,
                         (
                             "Could you switch the eyes on?",
                             "Lights are on.",
-                            bytes(4800),
+                            b"".join(chunks),
                             24000,
                         ),
                     )
