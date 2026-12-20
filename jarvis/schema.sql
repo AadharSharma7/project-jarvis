@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS recordings (
  object_key text PRIMARY KEY, turn_id bigint NOT NULL REFERENCES turns, speaker text NOT NULL,
  sample_rate integer NOT NULL, expires_at timestamptz NOT NULL
 );
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS bucket text NOT NULL DEFAULT '';
+ALTER TABLE recordings ADD COLUMN IF NOT EXISTS stored boolean NOT NULL DEFAULT true;
 CREATE INDEX IF NOT EXISTS recordings_expiry ON recordings(expires_at);
 CREATE OR REPLACE VIEW session_costs AS
 SELECT s.id, coalesce(sum(c.calculated_usd),0) AS known_usd,

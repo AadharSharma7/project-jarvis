@@ -24,7 +24,22 @@ A live session sends audio, text and simulated tool results to OpenAI. The backe
 
 Compose creates a private Postgres service and separate persistent volumes for database records and WAV recordings. Each conversation starts with its own simulated helmet. Only the local backend can execute allowlisted actions. Offline text uses the fixed command list. In live mode the model interprets natural phrasing, such as “switch the eyes on”. The backend validates the tool and its arguments in both modes. Either faceplate direction requires a fresh, one-time confirmation from the console. The app has no firmware or motor connection.
 
-The database records sessions, turns, transcripts, tool executions, profile settings, usage and recording metadata. Audio files live in the app container's `/app/.data/<session-id>/` directory on the recordings volume. Set `RECORDING_DAYS` in `.env` to change the 30-day default. Cleanup runs on startup and hourly while running. Transcript and cost records persist until explicitly removed. This local version requires no AWS account. S3 storage and a shared deployment are future work.
+### Recording storage and retention
+
+The backend's runtime selects the recording store for both user audio and Jarvis replies. The simulator and live profiles follow the same rule.
+
+| Where Jarvis runs | Where it saves WAV files |
+|---|---|
+| Docker Compose on your laptop | The Docker `recordings` volume under `/app/.data/<session-id>/<turn>-<speaker>.wav`. This uses no AWS credentials. |
+| ECS Fargate | `s3://<bucket>/recordings/<session-id>/<turn>-<speaker>.wav`. Set `JARVIS_RECORDINGS_BUCKET` on the task. Jarvis detects Fargate from the ECS-provided `AWS_EXECUTION_ENV=AWS_ECS_FARGATE` and refuses to start if the bucket is missing. |
+
+**Retention defaults to 30 days** in both environments. Postgres tracks each recording’s location and expiry. Jarvis checks for expired audio at startup and hourly, including after downtime. It removes the metadata after the file or S3 object has been deleted. S3 cleanup removes all versions and delete markers for that exact recording key. Failed deletions are retried. Transcripts, session history and costs have separate lifetimes. The existing `RECORDING_DAYS` setting controls the retention assigned to new recordings.
+
+For a future Fargate deployment, supply a private general-purpose S3 bucket in the task’s region with Block Public Access enabled. The task role needs `s3:PutObject`, `s3:DeleteObject`, and `s3:DeleteObjectVersion` for `recordings/*`, and `s3:ListBucketVersions` on the bucket scoped to that prefix. Use the task role credential chain. Configure an S3 Lifecycle expiration rule for `recordings/` at 30 days so expiry continues when Jarvis is offline. On a versioned bucket, include noncurrent-version expiration and expired delete marker cleanup as well. S3 processes lifecycle expiration asynchronously. Keep the lifecycle rule aligned if you change `RECORDING_DAYS`. [AWS S3 expiration behavior](https://docs.aws.amazon.com/AmazonS3/latest/userguide/lifecycle-expire-general-considerations.html)
+
+Run `docker compose exec -T app python -m unittest tests.test_recordings -v` to test local writes, S3 requests, expiry and retry with synthetic WAV data and a local S3 SDK test double.
+
+### Usage and costs
 
 The browser shows each provider call in the current turn and a running **AI service cost in USD**. Each request gets a ledger entry, including transcription and model follow-ups after tool calls. Estimates apply saved rates to usage, with cached tokens counted once. Transcription uses provider duration when available and submitted audio duration otherwise. Unknown charges are flagged separately. Simulator sessions make zero provider calls. To inspect historical totals:
 

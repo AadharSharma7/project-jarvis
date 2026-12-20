@@ -6,6 +6,8 @@ The browser sends bounded, mono PCM16 at 24 kHz over a same-origin WebSocket. Fa
 
 Postgres holds profile snapshots, tool results and call-level usage. Preserve the rates used for historical calculations. Missing usage leaves the charge unknown. Count each provider response once. Update the session aggregate and its tests when adding another billing unit.
 
+Keep Compose recordings in the local volume and Fargate recordings in the configured S3 bucket. Preserve the 30-day default for both and retain the expiry record until the audio is removed.
+
 Keep helmet operations in the simulator. Use intent() for offline text. In live mode the model interprets the current request, and the backend validates the tool and arguments. Either faceplate direction needs fresh action-specific local confirmation, which expires on timeout, a subsequent turn or disconnect. A future physical controller must independently validate all motion and report its actual outcome.
 
 Run `docker compose up --build -d --wait` and `docker compose exec -T app python -m unittest discover -s tests -v` before reporting changes to the conversation path. Use the local provider double for routine tests. State explicitly when a paid provider has been tested.

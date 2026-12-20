@@ -29,7 +29,7 @@ class TurnFailureLogs(unittest.IsolatedAsyncioTestCase):
         with (
             patch.dict(os.environ, OPENAI_API_KEY=CANARY),
             patch("jarvis.providers.connect", connect),
-            patch("jarvis.app.storage.save", new_callable=AsyncMock),
+            patch("jarvis.app.storage.store.save", new_callable=AsyncMock),
             self.assertLogs("jarvis", level="ERROR") as logs,
         ):
             await conversation(socket, db, "local-test-session", config)

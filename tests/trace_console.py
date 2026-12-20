@@ -20,7 +20,7 @@ from tests.realtime_peer import peer
 async def lifespan(app):
     # Isolate scripted usage and recordings from real conversations.
     os.environ["OPENAI_API_KEY"] = "local-protocol-double"
-    storage.ROOT = Path("/tmp/jarvis-test-recordings")
+    storage.store = storage.RecordingStore(Path("/tmp/jarvis-test-recordings"), 30)
     pool = await asyncpg.create_pool(
         os.environ["DATABASE_URL"],
         min_size=1,

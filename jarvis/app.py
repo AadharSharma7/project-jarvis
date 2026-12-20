@@ -63,7 +63,7 @@ async def lifespan(app):
         )
         await c.execute("UPDATE sessions SET ended_at=now() WHERE ended_at IS NULL")
     tracing = telemetry.configure()
-    cleaner = asyncio.create_task(storage.cleanup(pool))
+    cleaner = asyncio.create_task(storage.store.cleanup(pool))
     try:
         yield
     finally:
@@ -209,7 +209,7 @@ async def conversation(ws, conn, session, config):
                     turn.trace.root.set_attribute("input.value", text)
                 if pcm:
                     turn.stage = "save_user_audio"
-                    await storage.save(
+                    await storage.store.save(
                         conn, session, tid, "user", storage.wav(pcm, 24000), 24000
                     )
                 turn.stage = "pipeline"
@@ -221,7 +221,7 @@ async def conversation(ws, conn, session, config):
                 turn.stage = "save_reply_audio"
                 playback = storage.wav(output, rate)
                 if output:
-                    await storage.save(conn, session, tid, "assistant", playback, rate)
+                    await storage.store.save(conn, session, tid, "assistant", playback, rate)
                 turn.stage = "finalize_turn"
                 await conn.execute(
                     """UPDATE turns SET user_text=$2,assistant_text=$3,first_audio_ms=$4,
