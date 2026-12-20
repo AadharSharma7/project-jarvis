@@ -63,6 +63,7 @@ class Demo:
             else:
                 answer = "Simulator ready. Try turn on the lights, open my helmet, or helmet status."
         self.previous = text
+        turn.stage = "speech_synthesis"
         proc = await asyncio.create_subprocess_exec(
             "espeak-ng", "--stdout", "--", answer, stdout=asyncio.subprocess.PIPE
         )
@@ -90,10 +91,12 @@ class Realtime:
             raise RuntimeError("Provider rejected a realtime event")
         return event
 
-    async def start(self):
+    async def start(self, turn=None):
         if self.ws:
             return
         cfg = self.config
+        if turn is not None:
+            turn.stage = "provider_connect"
         self.ws = await connect(
             self.endpoint + "?" + urlencode({"model": cfg["model"]}),
             additional_headers={
@@ -101,6 +104,8 @@ class Realtime:
             },
             open_timeout=10,
         )
+        if turn is not None:
+            turn.stage = "provider_session_setup"
         await self.send(
             {
                 "type": "session.update",
@@ -126,7 +131,7 @@ class Realtime:
         content_trace = (
             turn.trace if turn.trace and turn.trace.include_content else None
         )
-        await self.start()
+        await self.start(turn)
         if pcm:
             model = self.config["transcription"]
             rate = {"usd_per_minute": "0.0045"} if model == "gpt-transcribe" else {}
@@ -163,6 +168,7 @@ class Realtime:
                     )
                     break
         else:
+            turn.stage = "submit_text"
             await self.send(
                 {
                     "type": "conversation.item.create",
@@ -199,7 +205,9 @@ class Realtime:
                     turn.first_audio()
                     audio.extend(chunk)
                     if turn.send_chunk:
+                        turn.stage = "stream_reply"
                         await turn.send_chunk(turn, chunk, first)
+                        turn.stage = "realtime"
                 elif e["type"] == "response.done":
                     break
             response = e["response"]
@@ -216,12 +224,14 @@ class Realtime:
             needs_reply = False
             for item in response.get("output", []):
                 if item["type"] == "function_call":
+                    turn.stage = "tool_execution"
                     call_id = item["call_id"]
                     if call_id not in handled:
                         args = json.loads(item["arguments"])
                         handled[call_id] = await turn.tool(
                             item["name"], args, call_id=call_id
                         )
+                    turn.stage = "submit_tool_result"
                     await self.send(
                         {
                             "type": "conversation.item.create",

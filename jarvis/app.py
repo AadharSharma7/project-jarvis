@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import traceback
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -18,6 +19,33 @@ from .providers import PROMPT, Demo, Realtime
 
 HERE = Path(__file__).parent
 log = logging.getLogger("jarvis")
+
+
+def log_turn_failure(session, tid, stage, exc):
+    # Exception messages, notes, source lines and locals may contain credentials.
+    # Use only code locations and types, including the cause of wrapped timeouts.
+    error_type = type(exc).__name__
+    chain = []
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        lines = ["Traceback (most recent call last):"]
+        for frame, lineno in traceback.walk_tb(exc.__traceback__):
+            code = frame.f_code
+            lines.append(
+                f'  File "{code.co_filename}", line {lineno}, in {code.co_name}'
+            )
+        lines.append(type(exc).__name__)
+        chain.append("\n".join(lines))
+        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+    log.error(
+        "Turn %s failed (%s) stage=%s session=%s\n%s",
+        tid,
+        error_type,
+        stage,
+        session,
+        "\n\nDuring exception propagation:\n\n".join(reversed(chain)),
+    )
 
 
 @asynccontextmanager
@@ -158,37 +186,43 @@ async def conversation(ws, conn, session, config):
                 )
                 continue
             helmet.pending = None
-            tid = await conn.fetchval(
-                "INSERT INTO turns(session_id,user_text) VALUES ($1,$2) RETURNING id",
-                session,
-                text or None,
-            )
-            turn = Turn(
-                conn,
-                tid,
-                provider,
-                helmet,
-                send_chunk=send_chunk if streaming else None,
-            )
-            if last_turn:
-                last_turn.trace.end("unacknowledged")
-            turn.trace = telemetry.TurnTrace(session, tid, config)
-            last_turn = turn
-            if turn.trace.include_content and text:
-                turn.trace.root.set_attribute("input.value", text)
+            tid = None
+            turn = None
             try:
+                tid = await conn.fetchval(
+                    "INSERT INTO turns(session_id,user_text) VALUES ($1,$2) RETURNING id",
+                    session,
+                    text or None,
+                )
+                turn = Turn(
+                    conn,
+                    tid,
+                    provider,
+                    helmet,
+                    send_chunk=send_chunk if streaming else None,
+                )
+                if last_turn:
+                    last_turn.trace.end("unacknowledged")
+                turn.trace = telemetry.TurnTrace(session, tid, config)
+                last_turn = turn
+                if turn.trace.include_content and text:
+                    turn.trace.root.set_attribute("input.value", text)
                 if pcm:
+                    turn.stage = "save_user_audio"
                     await storage.save(
                         conn, session, tid, "user", storage.wav(pcm, 24000), 24000
                     )
+                turn.stage = "pipeline"
                 user, reply, output, rate = await turn.run_turn(text, pcm)
                 if turn.trace.include_content:
                     turn.trace.root.set_attributes(
                         {"input.value": user, "output.value": reply}
                     )
+                turn.stage = "save_reply_audio"
                 playback = storage.wav(output, rate)
                 if output:
                     await storage.save(conn, session, tid, "assistant", playback, rate)
+                turn.stage = "finalize_turn"
                 await conn.execute(
                     """UPDATE turns SET user_text=$2,assistant_text=$3,first_audio_ms=$4,
                                ended_at=now(),status='completed' WHERE id=$1""",
@@ -197,64 +231,80 @@ async def conversation(ws, conn, session, config):
                     reply,
                     turn.first_audio_ms,
                 )
-            except Exception as exc:  # noqa: BLE001 - finalize the ledger on any adapter failure
-                turn.trace.root.set_attribute("error.type", type(exc).__name__)
-                turn.trace.end("failed")
-                log.warning("Turn %s failed (%s)", tid, type(exc).__name__)
-                await conn.execute(
-                    "UPDATE turns SET ended_at=now(),status='failed' WHERE id=$1", tid
+                turn.stage = "load_costs"
+                cost = await conn.fetchrow(
+                    "SELECT * FROM session_costs WHERE id=$1", session
                 )
-                await conn.execute(
-                    "UPDATE model_calls SET status='interrupted',ended_at=now() WHERE turn_id=$1 AND status='pending'",
+                calls = await conn.fetch(
+                    "SELECT model,stage,calculated_usd FROM model_calls WHERE turn_id=$1 ORDER BY id",
                     tid,
                 )
+                turn.stage = "deliver_reply"
                 await ws.send_json(
                     {
-                        "type": "error",
-                        "message": "Turn failed. Check provider access and start a new session.",
+                        "type": "turn",
+                        "has_audio": bool(output),
+                        "turn_id": tid,
+                        "user": user,
+                        "reply": reply,
+                        "turn_known_usd": str(
+                            sum(
+                                c["calculated_usd"]
+                                for c in calls
+                                if c["calculated_usd"] is not None
+                            )
+                        ),
+                        "cost": str(cost["known_usd"]),
+                        "unknown": cost["unpriced_calls"],
+                        "calls": [
+                            {
+                                **c,
+                                "calculated_usd": str(c["calculated_usd"])
+                                if c["calculated_usd"] is not None
+                                else None,
+                            }
+                            for c in calls
+                        ],
+                        "state": helmet.console_state(),
                     }
                 )
-                break
-            cost = await conn.fetchrow(
-                "SELECT * FROM session_costs WHERE id=$1", session
-            )
-            calls = await conn.fetch(
-                "SELECT model,stage,calculated_usd FROM model_calls WHERE turn_id=$1 ORDER BY id",
-                tid,
-            )
-            await ws.send_json(
-                {
-                    "type": "turn",
-                    "has_audio": bool(output),
-                    "turn_id": tid,
-                    "user": user,
-                    "reply": reply,
-                    "turn_known_usd": str(
-                        sum(
-                            c["calculated_usd"]
-                            for c in calls
-                            if c["calculated_usd"] is not None
+                if output and not streaming:
+                    await ws.send_bytes(playback)
+                    turn.trace.sent_audio()
+                elif not output:
+                    turn.trace.end("no_audio")
+            except Exception as exc:  # noqa: BLE001 - record the failure before cleanup
+                log_turn_failure(
+                    session, tid, turn.stage if turn else "create_turn", exc
+                )
+                if turn and turn.trace:
+                    turn.trace.root.set_attribute("error.type", type(exc).__name__)
+                    turn.trace.end("failed")
+                if tid is not None:
+                    try:
+                        await conn.execute(
+                            "UPDATE turns SET ended_at=now(),status='failed' WHERE id=$1 AND status='running'",
+                            tid,
                         )
-                    ),
-                    "cost": str(cost["known_usd"]),
-                    "unknown": cost["unpriced_calls"],
-                    "calls": [
-                        {
-                            **c,
-                            "calculated_usd": str(c["calculated_usd"])
-                            if c["calculated_usd"] is not None
-                            else None,
-                        }
-                        for c in calls
-                    ],
-                    "state": helmet.console_state(),
-                }
-            )
-            if output and not streaming:
-                await ws.send_bytes(playback)
-                turn.trace.sent_audio()
-            elif not output:
-                turn.trace.end("no_audio")
+                        await conn.execute(
+                            "UPDATE model_calls SET status='interrupted',ended_at=now() WHERE turn_id=$1 AND status='pending'",
+                            tid,
+                        )
+                    except Exception as cleanup_error:  # noqa: BLE001 - keep diagnostics credential-safe
+                        log_turn_failure(session, tid, "failure_cleanup", cleanup_error)
+                if not isinstance(exc, WebSocketDisconnect):
+                    try:
+                        await ws.send_json(
+                            {
+                                "type": "error",
+                                "message": "Turn failed. Check provider access and start a new session.",
+                            }
+                        )
+                    except WebSocketDisconnect:
+                        pass
+                    except Exception as delivery_error:  # noqa: BLE001 - avoid exposing the original exception chain
+                        log_turn_failure(session, tid, "deliver_error", delivery_error)
+                break
     finally:
         reader.cancel()
         with suppress(asyncio.CancelledError):

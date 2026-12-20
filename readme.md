@@ -44,6 +44,8 @@ docker compose logs app
 docker compose -f compose.yaml -f compose.tracing.yaml down
 ```
 
+To diagnose a failed turn, run `docker compose logs --tail 100 --timestamps -f app`. A Jarvis error entry includes the turn ID, session ID, stage, and exception type. For example, `stage=provider_connect` identifies the WebSocket handshake, while `stage=provider_session_setup` covers configuring the established connection. Transcription, realtime generation, tool execution, recording, and reply delivery have their own stage labels. The traceback includes filenames, line numbers, functions, and chained exception types. Jarvis omits raw exception messages, source lines, and local variable values because they can contain credentials or conversation content.
+
 Tests cover command intent and confirmation, cached usage accounting, a local OpenAI protocol double, and a simulator conversation against the running server and Postgres. The simulator test leaves a session with synthetic recordings for inspection. The protocol test rolls back its database transaction. For a live check, ask a spoken question, follow up with “turn on the lights”, then inspect the reply, state and individual charges in the console.
 
 The service binds to loopback for a single trusted local user. Stopping Compose preserves the database, recordings, and trace volumes. See [the original design](Project_JARVIS.md) for the hardware and cloud roadmap.

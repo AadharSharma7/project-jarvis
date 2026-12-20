@@ -19,6 +19,7 @@ class Turn(FrameProcessor):
         self.send_chunk = send_chunk
         self.provider = provider
         self.helmet = helmet
+        self.stage = "pipeline"
         self.started = time.monotonic()
         self.first_audio_ms = None
         self.trace = None
@@ -32,6 +33,7 @@ class Turn(FrameProcessor):
             self.first_audio_ms = round(1000 * (time.monotonic() - self.started))
 
     async def tool(self, action, args, *, call_id=None):
+        self.stage = "tool_execution"
         span = (
             self.trace.child(
                 "helmet tool",
@@ -73,6 +75,7 @@ class Turn(FrameProcessor):
         )
 
     async def begin_call(self, model, stage, rates):
+        self.stage = stage
         if self.trace:
             self.trace.begin_call(model, stage)
         return await self.conn.fetchval(
