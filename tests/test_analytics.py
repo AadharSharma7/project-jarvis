@@ -62,6 +62,10 @@ class Analytics(unittest.IsolatedAsyncioTestCase):
         }
         page = await sessions(request, **params)
         self.assertEqual([r["id"] for r in page["sessions"]], [live])
+        self.assertEqual(page["total_pages"], 1)
+        beyond = await sessions(request, cursor=live, **params)
+        self.assertEqual(beyond["sessions"], [])
+        self.assertEqual(beyond["total_pages"], 1)
         overall = page["overall"]
         self.assertEqual(
             Decimal(overall["known_usd"]) - Decimal(previous["known_usd"]),
@@ -78,6 +82,7 @@ class Analytics(unittest.IsolatedAsyncioTestCase):
         ):
             other = await sessions(request, **(params | change))
             self.assertEqual(other["sessions"], [])
+            self.assertEqual(other["total_pages"], 0)
             self.assertEqual(other["overall"], overall)
         last, first = sorted([sim, live])
         older = await sessions(

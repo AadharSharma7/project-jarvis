@@ -17,8 +17,17 @@ SESSION = """
            (SELECT left(user_text, 100) FROM turns WHERE session_id=s.id
             AND user_text <> '' ORDER BY id LIMIT 1) AS title
     FROM sessions s JOIN session_costs costs ON costs.id=s.id
-    WHERE s.ended_at IS NOT NULL
 """
+ENDED = " WHERE s.ended_at IS NOT NULL"
+HISTORY_FILTERS = (
+    ENDED
+    + """
+    AND ($1::text IS NULL OR (s.config->>'provider' = 'local') = ($1 = 'simulator'))
+    AND ($2::timestamptz IS NULL OR s.started_at >= $2)
+    AND ($3::timestamptz IS NULL OR s.started_at < $3)
+    AND s.id::text LIKE $4
+"""
+)
 
 
 @router.get("/sessions")
@@ -41,26 +50,25 @@ async def sessions(
                    coalesce(sum(unpriced_calls),0)::bigint AS unpriced_calls,
                    coalesce(sum(calls),0)::bigint AS calls FROM session_costs
         """)
+        filters = (mode, start, before, session_id.lower() + "%")
+        matched = await db.fetchval(
+            "SELECT count(*) FROM sessions s" + HISTORY_FILTERS, *filters
+        )
         rows = await db.fetch(
             SESSION
+            + HISTORY_FILTERS
             + """
-            AND ($1::text IS NULL OR (s.config->>'provider' = 'local') = ($1 = 'simulator'))
-            AND ($2::timestamptz IS NULL OR s.started_at >= $2)
-            AND ($3::timestamptz IS NULL OR s.started_at < $3)
-            AND s.id::text LIKE $4
             AND ($6::uuid IS NULL OR (s.started_at, s.id) < (SELECT started_at, id FROM sessions WHERE id=$6))
             ORDER BY s.started_at DESC, s.id DESC LIMIT $5
         """,
-            mode,
-            start,
-            before,
-            session_id.lower() + "%",
+            *filters,
             PAGE_SIZE + 1,
             cursor,
         )
     return {
         "overall": dict(overall),
         "sessions": [dict(r) for r in rows[:PAGE_SIZE]],
+        "total_pages": (matched + PAGE_SIZE - 1) // PAGE_SIZE,
         "has_more": len(rows) > PAGE_SIZE,
     }
 
@@ -71,7 +79,7 @@ async def session(request: Request, session_id: UUID):
         request.app.state.pool.acquire() as db,
         db.transaction(isolation="repeatable_read", readonly=True),
     ):
-        summary = await db.fetchrow(SESSION + " AND s.id=$1", session_id)
+        summary = await db.fetchrow(SESSION + ENDED + " AND s.id=$1", session_id)
         if summary is None:
             raise HTTPException(404, "Conversation not found.")
         turns = await db.fetch(

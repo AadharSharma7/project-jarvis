@@ -81,7 +81,7 @@ async function load(targetPage = page) {
       pageCursors.length = page + 1;
       if (data.has_more) pageCursors.push(data.sessions.at(-1).id);
       status.textContent = data.sessions.length ? '' : 'No conversations match these filters.';
-      el('page-label').textContent = `Page ${page + 1}`;
+      el('page-label').textContent = data.total_pages ? `Page ${page + 1} of ${data.total_pages}` : '';
       pager.hidden = !data.sessions.length && page === 0;
     }
   } catch (error) {
