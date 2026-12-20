@@ -11,7 +11,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import storage, telemetry
+from . import analytics, storage, telemetry
 from .helmet import Helmet
 from .pipeline import Turn
 from .providers import PROMPT, Demo, Realtime
@@ -48,6 +48,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(analytics.router)
 app.add_middleware(
     TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "[::1]"]
 )

@@ -1,3 +1,4 @@
+import { costBreakdown } from './cost.js';
 import { ReplyAudio } from './reply-audio.js';
 const el = id => document.getElementById(id);
 const sampleRate = 24000;
@@ -13,39 +14,6 @@ function controls() {
   el('talk').classList.toggle('active', Boolean(mic?.recording));
   el('profile').disabled = Boolean(socket);
   el('session').textContent = socket ? 'End session' : 'Start session';
-}
-const usd = new Intl.NumberFormat('en-US', {
-  style: 'currency', currency: 'USD', maximumFractionDigits: 10
-});
-function costBreakdown(calls, knownCost) {
-  const details = document.createElement('details');
-  details.className = 'turn-cost';
-  const summary = document.createElement('summary');
-  const unknown = calls.filter(call => call.calculated_usd === null).length;
-  let total = usd.format(knownCost);
-  if (unknown === calls.length && unknown > 0) total = 'Unknown';
-  else if (unknown) total += ` known + ${unknown} unpriced`;
-  summary.textContent = `Turn cost · ${total}`;
-  details.append(summary);
-  if (!calls.length) {
-    const note = document.createElement('small');
-    note.textContent = 'No provider calls';
-    details.append(note);
-    return details;
-  }
-  const list = document.createElement('dl');
-  for (const call of calls) {
-    const label = document.createElement('dt');
-    label.textContent = call.stage;
-    const model = document.createElement('small');
-    model.textContent = call.model;
-    label.append(model);
-    const amount = document.createElement('dd');
-    amount.textContent = call.calculated_usd === null ? 'Unknown' : usd.format(call.calculated_usd);
-    list.append(label, amount);
-  }
-  details.append(list);
-  return details;
 }
 function line(who, message, detail) {
   el('empty')?.remove();
@@ -160,6 +128,7 @@ talk.onclick = () => { if (mic) stopCapture(true); else record(); };
 talk.onkeydown = event => {
   if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
 };
+window.addEventListener('hashchange', () => { if (location.hash.startsWith('#analytics')) stopCapture(false); });
 window.addEventListener('blur', () => { if (mic?.recording) stopCapture(false); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopCapture(false); });
 el('confirm').onclick = () => {
@@ -168,7 +137,7 @@ el('confirm').onclick = () => {
   clearConfirmation();
   socket.send(JSON.stringify({type:'confirm', action, request_id}));
 };
-document.querySelector('form').onsubmit = e => {e.preventDefault(); const input=el('message');
+document.getElementById('message-form').onsubmit = e => {e.preventDefault(); const input=el('message');
   if (input.value.trim() && !mic) {send(JSON.stringify({text:input.value.trim()})); input.value='';}
 };
 el('session').onclick = () => {

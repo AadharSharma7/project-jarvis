@@ -32,6 +32,8 @@ The browser shows each provider call in the current turn and a running **AI serv
 docker compose exec db psql -U jarvis -c 'SELECT * FROM session_costs;'
 ```
 
+Open **Analytics** to see all-time estimated spend and browse ended sessions. Filter by mode, inclusive start dates in your browser’s time zone, or a full session ID or prefix, then select **Apply filters**. Open a conversation for its transcript, session cost, and expandable call costs per turn. The all-time total includes recorded calls from active sessions and stays independent of the history filters. Unknown charges are flagged wherever a total is shown.
+
 Prices are seeded from the [Realtime model](https://developers.openai.com/api/docs/models/gpt-realtime-2.1) and [transcription model](https://developers.openai.com/api/docs/models/gpt-transcribe) documentation. Actual billed charges come from the provider's billing reports.
 
 ## Testing and operation
