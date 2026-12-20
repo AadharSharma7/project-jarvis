@@ -18,5 +18,14 @@ button{cursor:pointer}button:disabled,input:disabled{opacity:.45;cursor:default}
 #talk{background:#8ae1d1;color:#102422;font-weight:700;touch-action:none;user-select:none;margin-bottom:8px}#talk.active{background:#ffc27b}
 dl{display:grid;grid-template-columns:1fr auto;gap:10px}dd{margin:0}hr{border:0;border-top:1px solid #354748;margin:24px 0}
 #log{min-height:200px;max-height:45vh;overflow:auto}#log p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 16px;color:#d9e4e4}
+#log p:has(+ .turn-cost){margin-bottom:4px}
+.turn-cost{margin-bottom:16px;color:#afc2c3;font-size:.85rem}
+.turn-cost summary{width:fit-content;padding:4px 2px;cursor:pointer;font-variant-numeric:tabular-nums}
+.turn-cost summary:hover,.turn-cost summary:focus-visible{color:#8ae1d1}
+.turn-cost dl,.turn-cost>small{margin:4px 0 0 6px;padding:6px 12px;border-left:2px solid #354748}
+.turn-cost dl{grid-template-columns:minmax(0,1fr) auto;max-width:30rem;align-items:baseline}
+.turn-cost dt{overflow-wrap:anywhere;text-transform:capitalize}
+.turn-cost dt small{text-transform:none}
+.turn-cost dd{text-align:right;font-variant-numeric:tabular-nums}
 form{margin-top:20px}form div{display:flex;gap:8px;margin-top:6px}input{flex:1;min-width:0}strong{font:1.6rem 'IBM Plex Mono',monospace}
 @media(max-width:700px){main{flex-direction:column}aside,section{width:100%}header,main{padding:14px}}

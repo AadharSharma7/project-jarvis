@@ -14,11 +14,48 @@ function controls() {
   el('profile').disabled = Boolean(socket);
   el('session').textContent = socket ? 'End session' : 'Start session';
 }
-function line(who, message) {
+const usd = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', maximumFractionDigits: 10
+});
+function costBreakdown(calls, knownCost) {
+  const details = document.createElement('details');
+  details.className = 'turn-cost';
+  const summary = document.createElement('summary');
+  const unknown = calls.filter(call => call.calculated_usd === null).length;
+  let total = usd.format(knownCost);
+  if (unknown === calls.length && unknown > 0) total = 'Unknown';
+  else if (unknown) total += ` known + ${unknown} unpriced`;
+  summary.textContent = `Turn cost · ${total}`;
+  details.append(summary);
+  if (!calls.length) {
+    const note = document.createElement('small');
+    note.textContent = 'No provider calls';
+    details.append(note);
+    return details;
+  }
+  const list = document.createElement('dl');
+  for (const call of calls) {
+    const label = document.createElement('dt');
+    label.textContent = call.stage;
+    const model = document.createElement('small');
+    model.textContent = call.model;
+    label.append(model);
+    const amount = document.createElement('dd');
+    amount.textContent = call.calculated_usd === null ? 'Unknown' : usd.format(call.calculated_usd);
+    list.append(label, amount);
+  }
+  details.append(list);
+  return details;
+}
+function line(who, message, detail) {
   el('empty')?.remove();
   const name = document.createElement('b'), p = document.createElement('p');
   name.textContent = who; p.textContent = message;
-  el('log').append(name,p); p.scrollIntoView({block:'nearest'});
+  const entry = document.createElement('div');
+  entry.append(name,p);
+  if (detail) entry.append(detail);
+  el('log').append(entry);
+  (detail || p).scrollIntoView({block:'nearest'});
 }
 function hint() {
   el('hint').textContent = profiles.find(p => p.id === el('profile').value)?.provider === 'local'
@@ -191,10 +228,9 @@ el('session').onclick = () => {
     }
     if (m.type==='turn') {
       replyTurn = m.turn_id;
-      line('You',m.user); line('Jarvis',m.reply); state(m.state);
+      line('You',m.user); line('Jarvis',m.reply,costBreakdown(m.calls, m.turn_known_usd)); state(m.state);
       el('cost').textContent='$'+Number(m.cost).toFixed(6);
       el('coverage').textContent=m.unknown ? m.unknown+' calls with unknown cost' : 'Known AI service usage';
-      for (const c of m.calls) line(c.stage, c.model+' · '+(c.calculated_usd===null?'unknown cost':'$'+c.calculated_usd));
       if (stream) stream.end();
       else if (m.has_audio) el('status').textContent='Playing reply';
       else idle();

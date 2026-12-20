@@ -182,7 +182,9 @@ async def conversation(ws, conn, session, config):
                     )
                 user, reply, output, rate = await turn.run_turn(text, pcm)
                 if turn.trace.include_content:
-                    turn.trace.root.set_attributes({"input.value": user, "output.value": reply})
+                    turn.trace.root.set_attributes(
+                        {"input.value": user, "output.value": reply}
+                    )
                 playback = storage.wav(output, rate)
                 if output:
                     await storage.save(conn, session, tid, "assistant", playback, rate)
@@ -226,6 +228,13 @@ async def conversation(ws, conn, session, config):
                     "turn_id": tid,
                     "user": user,
                     "reply": reply,
+                    "turn_known_usd": str(
+                        sum(
+                            c["calculated_usd"]
+                            for c in calls
+                            if c["calculated_usd"] is not None
+                        )
+                    ),
                     "cost": str(cost["known_usd"]),
                     "unknown": cost["unpriced_calls"],
                     "calls": [
