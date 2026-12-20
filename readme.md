@@ -62,7 +62,22 @@ A spoken light command normally shows these spans in time order:
 
 The root events mark when the first provider audio becomes available and when Jarvis sends the first audio to the browser. On the **browser.playback** span, compare **jarvis.send_to_playback_ms** across turns. The browser measures from sending the turn to the first playback indication (the Web Audio output clock for streaming or the media element's playing event for a WAV). This estimates what the listener experiences. Physical speaker latency can vary. **jarvis.playback_mode** identifies streamed PCM or buffered WAV playback. The span timestamps reflect the server receiving the acknowledgements. A disconnected client or missing acknowledgement is marked explicitly. If the client stays connected without acknowledging playback, the trace closes after 210 seconds. Text input skips transcription. The offline simulator exercises tools and playback without model calls.
 
-Trace attributes include the session and turn IDs, model, usage when available, and outcomes. Use the IDs to look up transcripts and usage in Postgres. Audio, transcripts, prompts, raw tool arguments and credentials stay out of spans. Jarvis's cost ledger remains the source for calculated session costs.
+Trace attributes include the session and turn IDs, model, usage when available, and outcomes. Use the IDs to look up transcripts and usage in Postgres. Jarvis's cost ledger remains the source for calculated session costs.
+
+### Inspect prompts, tools, and replies
+
+Traces contain metadata by default. To capture conversation content in local Phoenix, set `JARVIS_TRACE_CONTENT=true` in your local `.env`, run `./run-local.sh`, and start a new conversation. In **Projects → jarvis → Spans**, open the new **Jarvis turn** and its child spans.
+
+| Span | Content available when enabled |
+|---|---|
+| Jarvis turn | Typed input or user transcript, and Jarvis’s final reply |
+| transcription | Transcript returned for voice input |
+| realtime | System instructions, this turn’s user message, available tool definitions, and the model’s reply or requested tool calls. Follow-up calls include the tool results sent back to the model. |
+| helmet tool | Executed tool name, JSON arguments, and returned simulator state and outcome |
+
+The offline simulator shows its input, reply, and any executed tool. It uses a fixed acknowledgement for microphone input. The scripted OpenAI console below exercises the full set of fields locally.
+
+Enabled traces persist conversation text and tool payloads in the Phoenix volume. Raw microphone audio, generated audio bytes, and connection credentials are excluded. To return to metadata-only tracing, set `JARVIS_TRACE_CONTENT=false` and rerun `./run-local.sh`. The setting applies to future traces. Previously exported spans retain their original contents.
 
 ### Reproduce the full trace without an API key
 

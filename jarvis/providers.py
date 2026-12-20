@@ -123,6 +123,9 @@ class Realtime:
             pass
 
     async def reply(self, turn, text, pcm):
+        content_trace = (
+            turn.trace if turn.trace and turn.trace.include_content else None
+        )
         await self.start()
         if pcm:
             model = self.config["transcription"]
@@ -141,6 +144,9 @@ class Realtime:
                     raise RuntimeError("Transcription failed")
                 if e["type"].endswith("input_audio_transcription.completed"):
                     text = e["transcript"]
+                    if content_trace:
+                        content_trace.root.set_attribute("input.value", text)
+                        content_trace.call.set_attribute("output.value", text)
                     usage = e.get("usage") or {}
                     seconds = usage.get("seconds", len(pcm) / 48000)
                     cost = (
@@ -171,8 +177,15 @@ class Realtime:
         reply = []
         model = self.config["model"]
         handled = {}
+        if content_trace:
+            messages = [
+                {"role": "system", "content": PROMPT},
+                {"role": "user", "content": text},
+            ]
         for _ in range(5):
             call = await turn.begin_call(model, "realtime", RATES.get(model, {}))
+            if content_trace:
+                content_trace.realtime_inputs(messages, TOOLS)
             await self.send({"type": "response.create"})
             while True:
                 e = await self.event()
@@ -190,6 +203,10 @@ class Realtime:
                 elif e["type"] == "response.done":
                     break
             response = e["response"]
+            if content_trace:
+                messages.extend(
+                    content_trace.realtime_outputs(response.get("output", []))
+                )
             usage = response.get("usage")
             await turn.finish_call(
                 call, response["id"], usage, price(model, usage), response["status"]
@@ -202,7 +219,9 @@ class Realtime:
                     call_id = item["call_id"]
                     if call_id not in handled:
                         args = json.loads(item["arguments"])
-                        handled[call_id] = await turn.tool(item["name"], args)
+                        handled[call_id] = await turn.tool(
+                            item["name"], args, call_id=call_id
+                        )
                     await self.send(
                         {
                             "type": "conversation.item.create",
@@ -213,6 +232,14 @@ class Realtime:
                             },
                         }
                     )
+                    if content_trace:
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": call_id,
+                                "content": json.dumps(handled[call_id]),
+                            }
+                        )
                     needs_reply = True
                 else:
                     reply.extend(

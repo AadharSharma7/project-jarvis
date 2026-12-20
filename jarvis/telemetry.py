@@ -1,6 +1,7 @@
-"""Metadata-only spans. The browser acknowledges playback on the turn's own socket."""
+"""Metadata spans with optional local conversation content. The browser acknowledges playback on the turn's own socket."""
 
 import asyncio
+import json
 import os
 
 from opentelemetry import trace
@@ -36,6 +37,9 @@ def configure():
 
 class TurnTrace:
     def __init__(self, session, tid, config):
+        self.include_content = (
+            os.getenv("JARVIS_TRACE_CONTENT", "").strip().lower() == "true"
+        )
         self.attributes = {
             "session.id": str(session),
             "jarvis.turn.id": tid,
@@ -62,6 +66,37 @@ class TurnTrace:
 
     def begin_call(self, model, stage):
         self.call = self.child(stage, "LLM", **{"llm.model_name": model})
+
+    def realtime_inputs(self, messages, tools):
+        for i, message in enumerate(messages):
+            for key, value in message.items():
+                self.call.set_attribute(f"llm.input_messages.{i}.message.{key}", value)
+        for i, tool in enumerate(tools):
+            self.call.set_attribute(f"llm.tools.{i}.tool.json_schema", json.dumps(tool))
+
+    def realtime_outputs(self, items):
+        messages = []
+        for item in items:
+            if item.get("type") == "function_call":
+                message = {
+                    "role": "assistant",
+                    "tool_calls.0.tool_call.id": item["call_id"],
+                    "tool_calls.0.tool_call.function.name": item["name"],
+                    "tool_calls.0.tool_call.function.arguments": item["arguments"],
+                }
+            elif item.get("type") == "message":
+                text = " ".join(
+                    c.get("transcript") or c.get("text", "")
+                    for c in item.get("content", [])
+                )
+                message = {"role": "assistant", "content": text}
+            else:
+                continue
+            i = len(messages)
+            for key, value in message.items():
+                self.call.set_attribute(f"llm.output_messages.{i}.message.{key}", value)
+            messages.append(message)
+        return messages
 
     def finish_call(self, status, usage):
         if self.call is None:

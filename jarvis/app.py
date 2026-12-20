@@ -173,12 +173,16 @@ async def conversation(ws, conn, session, config):
                 last_turn.trace.end("unacknowledged")
             turn.trace = telemetry.TurnTrace(session, tid, config)
             last_turn = turn
+            if turn.trace.include_content and text:
+                turn.trace.root.set_attribute("input.value", text)
             try:
                 if pcm:
                     await storage.save(
                         conn, session, tid, "user", storage.wav(pcm, 24000), 24000
                     )
                 user, reply, output, rate = await turn.run_turn(text, pcm)
+                if turn.trace.include_content:
+                    turn.trace.root.set_attributes({"input.value": user, "output.value": reply})
                 playback = storage.wav(output, rate)
                 if output:
                     await storage.save(conn, session, tid, "assistant", playback, rate)

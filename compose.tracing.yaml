@@ -10,6 +10,7 @@ services:
       - phoenix-data:/data
   app:
     environment:
+      JARVIS_TRACE_CONTENT: "${JARVIS_TRACE_CONTENT:-false}"
       JARVIS_TRACE_ENDPOINT: http://phoenix:6006/v1/traces
 volumes:
   phoenix-data:
