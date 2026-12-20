@@ -2,6 +2,18 @@
 
 Jarvis is a local voice assistant with a simulated Iron Man helmet. The browser console shows the conversation, selected model, helmet state and calculated AI costs. The Python backend runs Pipecat and records each turn in Postgres.
 
+## Planned AWS voice flow
+
+```mermaid
+flowchart TD
+    browser["Browser console"] <-->|"HTTPS console and WSS audio"| alb["Application Load Balancer"]
+    alb -.->|"Sign in before opening the voice connection"| cognito["Amazon Cognito"]
+    alb <-->|"Voice WebSocket"| jarvis["Jarvis on Fargate<br/>Verifies the owner's identity"]
+    jarvis <-->|"Live audio and tool calls"| openai["OpenAI Realtime"]
+    jarvis -->|"Transcripts and costs"| db[("RDS PostgreSQL")]
+    jarvis -->|"User and reply recordings"| s3[("S3 · WAV files")]
+```
+
 ## Run locally
 
 Start the Docker engine, then run the local launcher from this directory. It uses Docker Compose to build Jarvis and start the app, Postgres, and Phoenix together with tracing enabled.
