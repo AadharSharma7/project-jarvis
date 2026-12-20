@@ -12,12 +12,16 @@
   <section id="history-list"><h2>Past conversations</h2>
     <form id="filters">
       <label>Mode<select name="mode"><option value="">All modes</option><option value="live">Live</option><option value="simulator">Simulator</option></select></label>
-      <label>From<input type="date" name="from"></label><label>Through<input type="date" name="through"></label>
+      <label>From<input type="date" name="from"></label><label>To<input type="date" name="through"></label>
       <label>Session ID<input type="search" name="session_id" placeholder="Full ID or prefix" maxlength="36" pattern="[0-9a-fA-F\-]*"></label>
       <button type="submit">Apply filters</button>
     </form>
     <p id="list-status" role="status"></p><div id="session-list"></div>
-    <button id="more" hidden>Show more</button>
+    <nav id="history-pages" aria-label="Conversation pages" hidden>
+      <button id="previous-page" type="button">Previous</button>
+      <span id="page-label" aria-live="polite"></span>
+      <button id="next-page" type="button">Next</button>
+    </nav>
   </section>
   <section id="history-detail" hidden><a href="#analytics">← Past conversations</a><div id="transcript" aria-live="polite"></div></section>
 </main>

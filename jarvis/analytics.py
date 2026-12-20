@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import AwareDatetime
 
 router = APIRouter(prefix="/api/analytics")
-PAGE_SIZE = 25
+PAGE_SIZE = 10
 SESSION = """
     SELECT s.id, s.started_at, s.ended_at, s.config->>'model' AS model,
            CASE WHEN s.config->>'provider' = 'local' THEN 'simulator' ELSE 'live' END AS mode,

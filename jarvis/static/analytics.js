@@ -4,7 +4,8 @@ const el = id => document.getElementById(id);
 const filters = el('filters');
 const dateTime = new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
 let activeRequest;
-let cursor;
+let page = 0;
+let pageCursors = [null];
 let applied = new URLSearchParams();
 
 function node(tag, text, className) {
@@ -52,20 +53,20 @@ function showDetail(data) {
   el('transcript').replaceChildren(content);
 }
 
-async function load(append = false) {
+async function load(targetPage = page) {
   activeRequest?.abort();
   const controller = activeRequest = new AbortController();
   const sessionId = location.hash.slice('#analytics/'.length);
   const status = el(sessionId ? 'transcript' : 'list-status');
-  if (!sessionId && !append) {
-    el('session-list').replaceChildren();
-    cursor = null;
-  }
-  el('more').hidden = true;
+  const pager = el('history-pages');
+  const previous = el('previous-page');
+  const next = el('next-page');
+  previous.disabled = true;
+  next.disabled = true;
   status.textContent = 'Loading…';
   try {
     const query = new URLSearchParams(applied);
-    if (append && cursor) query.set('cursor', cursor);
+    if (pageCursors[targetPage]) query.set('cursor', pageCursors[targetPage]);
     const path = sessionId ? '/' + encodeURIComponent(sessionId) : '?' + query;
     const response = await fetch('/api/analytics/sessions' + path, {signal: controller.signal, cache: 'no-store'});
     if (!response.ok) throw Error(response.status === 404 ? 'Conversation not found.' : 'Could not load conversation history.');
@@ -75,15 +76,22 @@ async function load(append = false) {
       showDetail(data);
     } else {
       el('overall-cost').textContent = amount(data.overall);
-      el('session-list').append(...data.sessions.map(sessionRow));
-      cursor = data.sessions.at(-1)?.id;
-      status.textContent = el('session-list').childElementCount ? '' : 'No conversations match these filters.';
-      el('more').hidden = !data.has_more;
+      el('session-list').replaceChildren(...data.sessions.map(sessionRow));
+      page = targetPage;
+      pageCursors.length = page + 1;
+      if (data.has_more) pageCursors.push(data.sessions.at(-1).id);
+      status.textContent = data.sessions.length ? '' : 'No conversations match these filters.';
+      el('page-label').textContent = `Page ${page + 1}`;
+      pager.hidden = !data.sessions.length && page === 0;
     }
   } catch (error) {
     if (controller.signal.aborted) return;
     status.textContent = error.message;
-    if (append) el('more').hidden = false;
+  } finally {
+    if (!controller.signal.aborted) {
+      previous.disabled = page === 0;
+      next.disabled = page + 1 >= pageCursors.length;
+    }
   }
 }
 
@@ -120,8 +128,13 @@ filters.onsubmit = event => {
     end.setDate(end.getDate() + 1);
     applied.set('before', end.toISOString());
   }
+  page = 0;
+  pageCursors = [null];
+  el('session-list').replaceChildren();
+  el('history-pages').hidden = true;
   load();
 };
-el('more').onclick = () => load(true);
+el('previous-page').onclick = () => load(page - 1);
+el('next-page').onclick = () => load(page + 1);
 window.addEventListener('hashchange', route);
 route();

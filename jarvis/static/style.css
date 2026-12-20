@@ -50,7 +50,8 @@ header nav a[aria-current="page"]{color:#8ae1d1;text-decoration:underline;text-u
 .history-row small{margin:4px 0}
 #analytics code{display:block;color:#afc2c3;font-size:.78rem;overflow-wrap:anywhere}
 .row-amount{font-variant-numeric:tabular-nums;color:#8ae1d1;text-align:right}
-#more,#transcript{margin-top:16px}
+#transcript,#history-pages{margin-top:16px}
+#history-pages{display:flex;align-items:center;justify-content:center;gap:16px}
 #transcript h2{overflow-wrap:anywhere}
 .history-turn{margin-top:16px;padding-top:16px;border-top:1px solid #354748}
 .history-turn p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 12px;color:#d9e4e4}
