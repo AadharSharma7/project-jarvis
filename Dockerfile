@@ -3,6 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends espeak-ng libsn
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+COPY infra/terraform/runtime /opt/jarvis
 COPY jarvis jarvis
 COPY tests tests
 CMD ["uvicorn","jarvis.app:app","--host","0.0.0.0","--port","8000","--ws-max-size","1600000"]

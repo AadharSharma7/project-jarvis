@@ -16,6 +16,8 @@ The simulator uses a small set of text commands and synthesizes speech locally w
 
 The console uses `ws://` on HTTP and `wss://` on HTTPS. For local development, leave the hosted settings below blank and keep the default loopback port binding. Anyone with access to that local console is trusted.
 
+The [temporary Fargate environment](infra/terraform/README.md) documents local Terraform validation, future deployment, and teardown with retained recordings and a final RDS snapshot.
+
 ## Database migrations and RDS connections
 
 Compose runs a one-shot `migrate` service after Postgres becomes healthy and before the web app starts. Its successful exit is expected. The release command is `python -m jarvis.migrate`. It applies the numbered SQL files in `jarvis/migrations/` transactionally and records each applied version in `jarvis_migrations`. Repeating the command on the same database is safe. The first run also upgrades an existing Compose database in place. Web workers check the migration ledger and refuse to serve with pending migrations.

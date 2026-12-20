@@ -9,3 +9,5 @@ __pycache__/
 *.wav
 .DS_Store
 .git/
+infra/terraform/*
+!infra/terraform/runtime/

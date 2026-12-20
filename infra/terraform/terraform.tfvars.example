@@ -1,0 +1,7 @@
+domain     = "jarvis.example.com"
+zone_id    = "ZREPLACEWITHYOURPUBLICZONE"
+owner_sub  = "00000000-0000-4000-8000-000000000000"
+# Replace with the exact digest of the pushed linux/amd64 image.
+image_digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+# Set explicitly when bringing back a previous test database.
+# restore_snapshot_identifier = "jarvis-pilot-final-..."
